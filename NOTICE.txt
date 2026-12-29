@@ -1,0 +1,36 @@
+// PokeCatch Tools (PokeCatch 工具箱), original author SeaL773: https://github.com/SeaL773/pokecatch-tools
+// You may use, copy, modify, share and sell this script under the MIT License below. Every copy and every modified
+// version must keep the copyright notice and the license text; please also name the original author with a link to
+// the repository above. If it helps you, a star on GitHub is appreciated.
+// 原作者 SeaL773，原版见上方链接。本脚本按下面的 MIT 许可证开源，可以使用、复制、修改、转发和出售；任何副本和改版都
+// 必须保留版权声明和许可证全文，也请注明原作者并附上原版链接。觉得好用的话，请到 GitHub 给原作者点个 Star。
+//
+// MIT License
+//
+// Copyright (c) 2026 SeaL773
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+地下通道与预测逻辑参考用户提供的 蛛-v11.87-缝合版。
+本地精英模拟引擎和数据来自用户提供的 蛛-v11.74-缝合版 内附的 Ranni 模拟器（Shiao Quranni0225）。
+游戏城的老虎机与推币机推算逻辑基于用户提供的“蛛-pokecatch助手缝合版”内的 casino-model.js（PokeCatch 传说精英 v1.38.4），界面与只读适配已修改。
+扩展署名 NoraQWQ。离线预测参考用户提供的 PokéCatch 离线预测 · 扩展版 v1.1.3。弹珠台参考 PokeCatch 传说精英 v1.38.4 的 src/casino.js 并按本地游戏规则适配。内置游戏脚本、中文数据与彩虹方块图案来自本地提供的游戏文件和截图，保留原权利归属。
+主页的气象符号、超级石像素图及联盟、精灵蛋、神奇糖果、探险套装、连接线和代币盒图标来自本机已有的 PokéCatch 游戏资源。
+
+薄荷猫QWQ 2.0.0 · NoraQWQ。薄荷猫图标依据提供的二创形象绘制。交换、Mega 和晶洞图标来自游戏。精英引擎与战斗数据同步自原模拟站 0.6.35。

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>薄荷猫QWQ · 插件更新</title><link rel="icon" href="icons/icon48.png"><link rel="stylesheet" href="update.css"></head>
+<body><main>
+<header><img src="icons/icon48.png" width="42" height="42" alt=""><div><strong>薄荷猫QWQ</strong><small>by NoraQWQ</small></div><span id="current"></span></header>
+<article>
+<div class="eyebrow">插件更新 · 免登录</div>
+<h1 id="result" aria-live="polite">正在检查新版本…</h1>
+<p id="message">正在检查更新并验证作者签名。</p>
+<section id="desktop" hidden>
+<h2>文件夹覆盖更新</h2>
+<p id="folder">请选择当前插件文件夹（含 manifest.json）。安装前请保存游戏进度，写完立即返回游戏并刷新一次。</p>
+<div class="buttons"><button id="choose">选择插件文件夹</button><button id="install" class="primary" disabled>一键覆盖安装</button></div>
+</section>
+<ul id="notes" hidden></ul>
+<div class="buttons">
+<button id="check">重新检查</button>
+<button id="download" hidden>下载 ZIP</button>
+<button id="download-ios" hidden>下载 iOS JS</button>
+</div>
+
+<p id="progress" role="status"></p>
+<div id="meter" hidden>
+<div class="stats"><span id="route"></span><b id="rate"></b></div>
+<progress id="bar" max="100" aria-label="下载进度"></progress>
+<div id="amount"></div></div>
+<div class="buttons extra"><button id="restore" hidden>恢复上次备份</button><button id="manage">打开管理扩展</button></div>
+
+
+</article>
+<footer><strong>手动安装</strong>
+<p>电脑端解压 ZIP 并重新加载扩展。iOS 端将 .user.js 导入支持页面环境和文档启动时运行的用户脚本管理器，允许访问游戏站点，保留一份启用的脚本。若游戏页面没有自动刷新，请手动刷新。检查更新无需 GitHub 账号，不会上传游戏存档。</p></footer>
+</main><script src="updates.js"></script><script src="install.js"></script><script src="ios-export.js"></script><script src="update-page.js"></script></body></html>

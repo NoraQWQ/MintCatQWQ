@@ -1,0 +1,118 @@
+{
+  "manifest_version": 3,
+  "name": "薄荷猫QWQ",
+  "version": "2.2.1",
+  "description": "薄荷猫QWQ · PokeCatch 本地助手 · 图鉴、闪光（路闪/培育屋/对战塔）、特殊、性格、Mega 石、精英一键组队与禁技能、好友礼物、进阶、地下通道、家族 +1、交换、游戏城、离线预测",
+  "minimum_chrome_version": "111",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://github.com/*",
+    "https://api.github.com/*",
+    "https://objects.githubusercontent.com/*",
+    "https://release-assets.githubusercontent.com/*",
+    "https://pokecatch-online.app/*",
+    "https://pokecatch-online.netlify.app/*",
+    "https://pokecatch-online.pages.dev/*"
+  ],
+  "background": {
+    "service_worker": "updates.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://pokecatch-online.app/*",
+        "https://pokecatch-online.netlify.app/*",
+        "https://pokecatch-online.pages.dev/*"
+      ],
+      "js": [
+        "mine-native.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://pokecatch-online.app/*",
+        "https://pokecatch-online.netlify.app/*",
+        "https://pokecatch-online.pages.dev/*"
+      ],
+      "js": [
+        "local.js",
+        "common.js",
+        "runtime.js",
+        "engine/elite-box.js",
+        "elite-client.js",
+        "elite-panel.js",
+        "training-plan.js",
+        "squad.js",
+        "growth-panel.js",
+        "friends.js",
+        "mine.js",
+        "family.js",
+        "trade.js",
+        "casino.js",
+        "hub.js",
+        "offline.js",
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false,
+      "css": [
+        "content.css",
+        "theme.css",
+        "off.css",
+        "mint.css"
+      ]
+    }
+  ],
+  "sandbox": {
+    "pages": [
+      "engine/engine.html",
+      "ug-sandbox.html",
+      "engine/offline.html"
+    ]
+  },
+  "content_security_policy": {
+    "sandbox": "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-eval'; worker-src blob: 'self';",
+    "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self' https://github.com https://api.github.com https://objects.githubusercontent.com https://release-assets.githubusercontent.com https://pokecatch-online.app https://pokecatch-online.netlify.app https://pokecatch-online.pages.dev; worker-src 'self'"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "engine/engine.html",
+        "engine/game-runtime.js",
+        "engine/engine-core.js",
+        "engine/engine-boot.js",
+        "engine/pokeblock.js",
+        "engine/elite-box.js",
+        "engine/growth.js",
+        "engine/forecast.js",
+        "elite.html",
+        "ug-sandbox.html",
+        "atlas.webp",
+        "engine/app.gz",
+        "engine/lang.gz",
+        "offline.html",
+        "offline.js",
+        "engine/offline.html",
+        "engine/sim.js",
+        "engine/off-worker.js",
+        "icons/*.png",
+        "icons/*.svg"
+      ],
+      "matches": [
+        "https://pokecatch-online.app/*",
+        "https://pokecatch-online.netlify.app/*",
+        "https://pokecatch-online.pages.dev/*"
+      ]
+    }
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "short_name": "薄荷猫QWQ"
+}

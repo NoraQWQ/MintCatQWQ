@@ -1,0 +1,225 @@
+#pcp-panel,#pcp-hud {
+ --ink:#effafa;--muted:#bad2d5;--accent:#86e8d3;--gold:#ffdb84;--good:#7ce9ad;--danger:#ff969f;
+ --surface:#102631;--inset:#193845;--tint:#23515c;--line:#3b606d;--control:#6ba39f;--handle:#6aa4ac;
+ --good-bg:#143e37;--bad-bg:#492531;--gold-bg:#493c25;--pink:#ffabc6;
+ color-scheme:dark;accent-color:var(--accent);scrollbar-color:#447480 #102631
+}
+#pcp-panel,#pcp-panel.hub-at-home{
+ --key:#92f2dc;--sheet:#102631;--glow:#21545e;--tile:#1b3846;--rim:#99dfdc3d;
+ background:radial-gradient(ellipse at 95% 0,#2659608a,transparent 53%),var(--sheet);
+ border:1px solid #50838a;border-radius:22px;box-shadow:0 14px 46px #06111d68,inset 0 1px #c1fff520
+}
+#pcp-panel .pcp-head{background:transparent;min-height:48px;gap:7px}
+#pcp-panel.hub-at-home .pcp-head{padding-left:55px}
+#pcp-panel.hub-at-home .pcp-head:before{background:var(--mint-icon) center/contain no-repeat;border:none;box-shadow:none;transform:none;width:46px;height:46px;left:2px;top:0;filter:drop-shadow(0 3px 2px #07162366)}
+#pcp-panel .pcp-title b{letter-spacing:.025em;color:#f2fffc}
+#pcp-panel .pcp-ver,#pcp-panel .pcp-by{color:#ffb9cf}
+#pcp-panel #hub-id{background:radial-gradient(ellipse at 88% 0,#42787a,transparent 74%),linear-gradient(120deg,#1b4153,#145052);border-radius:17px}
+#pcp-panel #hub-launch .pcp-tabs button{border:1px solid color-mix(in srgb,var(--mark) 40%,#26454c);padding:10px 0}
+#pcp-panel #hub-launch [data-tab="family"] img{height:42px;width:42px;image-rendering:auto;object-fit:contain}
+#pcp-panel button:not(.pcp-ver),#pcp-hud button,#pcp-panel #hub-launch .pcp-tabs button{
+ transition:box-shadow .1s,border-color .12s,filter .12s;touch-action:manipulation;box-shadow:inset 0 1px 0 #e0ffff2b,inset 0 -2px 2px #06162242,0 2px 3px #0616234d
+}
+#pcp-panel button:not(:disabled):hover{filter:brightness(1.12)}
+#pcp-panel button:active,#pcp-panel button:is(.on,[aria-pressed=true],[aria-selected=true],.is-open),#pcp-panel #hub-launch button:active,#pcp-hud button:active{
+ box-shadow:inset 0 3px 6px #00101ea8,inset 0 -1px 0 #e0ffff19,0 1px 0 #e0ffff18!important
+}
+#pcp-panel button:focus-visible,#pcp-panel summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#pcp-panel .mint-grid,#pcp-panel .mine-xray-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:7px 0 12px}
+#pcp-panel .mint-grid[hidden],#pcp-panel .mint-budget[hidden]{display:none}
+#pcp-panel #hub-type{container-type:inline-size;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+#pcp-panel .mint-grid button,#pcp-panel #pcp-el-style button{
+ --choice:var(--accent);padding:6px 0;min-height:34px;min-width:0;line-height:1.3;white-space:nowrap;
+ color:color-mix(in srgb,var(--choice) 72%,white);
+ border:1px solid color-mix(in srgb,var(--choice) 42%,#234554);border-radius:10px;
+ background:linear-gradient(color-mix(in srgb,var(--choice) 23%,#142c3c),color-mix(in srgb,var(--choice) 8%,#142c3c))
+}
+#pcp-panel #hub-type button{font-size:clamp(10px,4cqi,14px);letter-spacing:0}
+#pcp-panel .mint-grid button[aria-pressed=true],#pcp-panel #pcp-el-style button[aria-pressed=true]{
+ border-color:var(--choice);color:#fff;background:color-mix(in srgb,var(--choice) 35%,#0c202e);font-weight:800
+}
+#pcp-panel .mint-step{display:grid;grid-template-columns:minmax(0,1fr) 27px;grid-template-rows:auto 21px 21px;gap:1px;min-width:0}
+#pcp-panel .mint-step label{grid-column:1/-1;color:var(--muted);font-size:12px}
+#pcp-panel .mint-step input{grid-row:2/4;min-width:0;width:100%;text-align:center;font-weight:800;height:100%;border-radius:10px 0 0 10px;padding:0 4px;color:var(--ink);background:var(--surface);border:1px solid var(--line)}
+#pcp-panel .mint-step input::-webkit-inner-spin-button{appearance:none}
+#pcp-panel .mint-step button{grid-column:2;touch-action:none;user-select:none;padding:0;min-height:0;line-height:1;font-size:11px;border-radius:0 7px 0 0}
+#pcp-panel .mint-step button:last-child{border-radius:0 0 7px 0}
+#pcp-panel .mint-drop{width:21px;height:21px;object-fit:contain;image-rendering:pixelated;vertical-align:middle;margin-right:4px}
+#pcp-panel .mint-help{display:block;max-width:100%;min-width:0;padding:2px 0;margin:4px 0;color:var(--muted);line-height:1.6;font-size:13px;text-align:left;flex-basis:100%}
+#pcp-panel .mint-help summary{display:list-item;width:fit-content;background:#1a3a46;color:var(--accent);font-size:12px;padding:3px 11px;cursor:pointer;border:1px solid var(--line);border-radius:12px;box-shadow:inset 0 1px #ffffff21,0 1px 2px #02151a88}
+#pcp-panel .mint-help[open] summary{box-shadow:inset 0 2px 4px #02151a88;margin-bottom:4px}
+#pcp-panel .pcp-ts-top{container-type:inline-size;flex-direction:row;flex-wrap:wrap;align-items:flex-start;flex:none}
+#pcp-panel #pcp-ts-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:4px 0;gap:5px;width:100%}
+#pcp-panel #pcp-ts-summary .pcp-ts-card{min-width:0;justify-content:center;font-size:clamp(10px,2cqi,13px);padding:4px 2px;gap:3px}
+#pcp-panel #pcp-ts-summary .pcp-ts-card b{margin-left:auto;margin-right:3px}
+#pcp-panel .pcp-ts-searchcol{min-width:0;flex:1 1 235px;height:auto}
+#pcp-panel .pcp-ts-rules{min-width:0;flex:1 1 315px;height:auto}
+#pcp-panel .mint-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) minmax(0,1.7fr);flex:1;min-width:0}
+#pcp-panel .mint-filters button{padding:4px 0;white-space:nowrap;min-width:0;font-size:clamp(10px,3.25cqi,13px)}
+#pcp-panel .mint-filters button[aria-pressed=true]{color:#251d18;background:#ffdb77;border-color:#ffeda9;font-weight:800}
+#pcp-panel .mint-filters .ts-refresh-group{display:flex;gap:4px;min-width:0}
+#pcp-panel #pcp-ts-refresh{flex:1}
+#pcp-panel #pcp-ts-bp .pcp-ts-card{font-size:10px;padding:2px 3px;gap:2px}
+#pcp-panel .mint-plus{color:var(--good);font-weight:650}
+#pcp-panel .mint-minus{color:var(--danger);font-weight:650}
+#pcp-panel .mint-budget{display:flex;align-items:end;gap:9px;margin:12px 0}
+#pcp-panel .mint-budget label{display:grid;gap:6px;min-width:0;flex:1}
+#pcp-panel .mint-budget input{width:100%;min-width:0}
+#pcp-panel .mint-spin{display:grid;grid-template-columns:1fr auto;background:var(--inset);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:8px 0}
+#pcp-panel .mint-spin span{color:var(--gold);font-weight:800}
+#pcp-panel .mint-spin small{color:var(--muted);grid-column:1/-1}
+#pcp-panel #pcp-news{max-height:90%;overflow:auto;background:var(--surface);color:var(--ink)}
+#pcp-panel #pcp-el-tier{flex-wrap:wrap}
+#pcp-panel #pcp-el-tier button{min-width:35px;flex:1 0 auto}
+@media(max-width:560px){
+ #pcp-panel .pcp-ts-top{flex-direction:row;flex-wrap:wrap}
+ #pcp-panel .pcp-ts-searchcol,#pcp-panel .pcp-ts-rules{flex:1 0 100%;width:100%}
+}
+@container(max-width:360px){
+ #pcp-panel #pcp-ts-bp .hub-stock{display:none}
+ #pcp-panel .pcp-ts-label{font-size:11px}
+ #pcp-panel .pcp-ts-line{gap:3px}
+ #pcp-panel #pcp-ts-summary .pcp-ts-card{font-size:11px}
+ #pcp-panel #pcp-ts-summary .hub-rainbow{width:14px;height:14px}
+ #pcp-panel .pcp-ts-searchcol,#pcp-panel .pcp-ts-rules{flex:1 0 100%;width:100%}
+}
+
+#pcp-panel #pcp-taste{overflow:auto}
+#pcp-panel #pcp-tswrap{min-height:145px;flex:1 0 145px}
+#pcp-panel #pcp-ts-detail{max-height:22vh;overflow:auto;flex:none}
+
+/* v2.1.0: Shiny unified sub-navigation (路闪 / 培育屋 / 对战塔) */
+#pcp-panel.hub-at-home #pcp-shiny-sub,#pcp-panel #pcp-shiny-sub[hidden]{display:none!important}
+#pcp-panel #pcp-shiny-sub{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0 0 6px;flex:none}
+#pcp-panel #pcp-shiny-sub button{padding:6px 4px;min-height:33px;border-radius:10px;border:1px solid var(--line);background:var(--inset);color:var(--muted);font-weight:650;font-size:13px;cursor:pointer}
+#pcp-panel #pcp-shiny-sub button.on,#pcp-panel #pcp-shiny-sub button[aria-pressed=true]{background:linear-gradient(120deg,#255f67,#1a4854);color:#f3fffe;border-color:var(--accent);font-weight:800}
+
+/* v2.1.0: Friends & daily gifts module */
+#pcp-panel #hub-launch .pcp-tabs [data-tab="friends"] i .hub-item{transform:scale(1.06)}
+#pcp-friends .fr-head-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+#pcp-friends .fr-head-title{display:flex;align-items:center;gap:8px;min-width:0}
+#pcp-friends .fr-head-title>div{min-width:0}
+#pcp-friends .fr-head-title b{display:block;font-size:14px;color:var(--ink)}
+#pcp-friends .fr-head-title small{display:block;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+#pcp-friends .fr-head-ic{width:30px;height:30px;object-fit:contain;image-rendering:pixelated;flex:none}
+#pcp-friends .fr-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:6px 0 8px}
+#pcp-friends .fr-card{display:flex;flex-direction:column;align-items:center;gap:1px;padding:7px 4px;border-radius:11px;background:var(--inset);border:1px solid var(--line);color:var(--ink);text-align:center}
+#pcp-friends .fr-card span{font-size:11px;color:var(--muted)}
+#pcp-friends .fr-card strong{font-size:18px;line-height:1.2;color:var(--ink)}
+#pcp-friends .fr-card small{font-size:10px;color:var(--muted)}
+#pcp-friends .fr-card.is-warn strong{color:var(--danger)}
+#pcp-friends .fr-card.is-good strong{color:var(--good)}
+#pcp-friends .fr-card.is-gold strong{color:var(--gold)}
+#pcp-friends .fr-card.is-accent strong{color:var(--accent)}
+#pcp-friends .fr-card[aria-pressed=true]{border-color:var(--accent);background:var(--tint)}
+#pcp-friends .fr-tools{display:flex;gap:6px;margin-bottom:6px}
+#pcp-friends #pcp-fr-search{width:100%;flex:1}
+#pcp-friends .fr-filters{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+#pcp-friends .fr-filters button{padding:4px 8px;font-size:11px;border-radius:8px;background:var(--inset);color:var(--muted);border:1px solid var(--line)}
+#pcp-friends .fr-filters button[aria-pressed=true]{background:var(--tint);color:#fff;border-color:var(--accent);font-weight:750}
+#pcp-friends .fr-rows{display:grid;gap:6px}
+#pcp-friends .fr-item{padding:8px 10px;border-radius:11px;background:var(--inset);border:1px solid var(--line);display:grid;gap:5px}
+#pcp-friends .fr-item.is-alert{border-color:color-mix(in srgb,var(--danger) 55%,var(--line));background:linear-gradient(120deg,color-mix(in srgb,var(--bad-bg) 42%,var(--inset)),var(--inset))}
+#pcp-friends .fr-item.is-ready{border-color:color-mix(in srgb,var(--gold) 60%,var(--line));background:linear-gradient(120deg,color-mix(in srgb,var(--gold-bg) 45%,var(--inset)),var(--inset))}
+#pcp-friends .fr-item-top{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+#pcp-friends .fr-who{display:flex;align-items:baseline;gap:4px;flex-wrap:wrap;min-width:0}
+#pcp-friends .fr-who strong{font-size:13px;color:var(--ink)}
+#pcp-friends .fr-tag-id{font-size:11px;color:var(--muted)}
+#pcp-friends .fr-note-chip{font-size:10px;padding:1px 6px;border-radius:999px;background:var(--tint);color:var(--accent);border:1px solid var(--line)}
+#pcp-friends .fr-lv-pill{font-size:11px;color:var(--pink);font-weight:650;white-space:nowrap}
+#pcp-friends .fr-badges{display:flex;flex-wrap:wrap;gap:5px}
+#pcp-friends .fr-tag{display:inline-flex;align-items:center;padding:2px 7px;border-radius:7px;font-size:11px;font-weight:650;border:1px solid transparent}
+#pcp-friends .fr-tag.ok{background:var(--good-bg);color:var(--good);border-color:color-mix(in srgb,var(--good) 35%,transparent)}
+#pcp-friends .fr-tag.gold{background:var(--gold-bg);color:var(--gold);border-color:color-mix(in srgb,var(--gold) 45%,transparent)}
+#pcp-friends .fr-tag.warn{background:color-mix(in srgb,var(--gold-bg) 70%,var(--bad-bg));color:#ffd280;border-color:color-mix(in srgb,#ffd280 40%,transparent)}
+#pcp-friends .fr-tag.bad{background:var(--bad-bg);color:var(--danger);border-color:color-mix(in srgb,var(--danger) 45%,transparent)}
+#pcp-friends .fr-tag.info{background:var(--tint);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 35%,transparent)}
+#pcp-friends .fr-meta-line{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--muted)}
+#pcp-friends .fr-mini-ic{width:14px;height:14px;vertical-align:-2px;image-rendering:pixelated}
+@media(max-width:440px){#pcp-friends .fr-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* v2.1.0: Battle Tower Shiny Egg module */
+#pcp-tower .tw-sec-h{font-size:12px;font-weight:750;color:var(--accent);margin:10px 0 5px}
+#pcp-tower .tw-egg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:6px}
+#pcp-tower .tw-egg-card{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:7px;padding:7px 9px;border-radius:11px;background:var(--inset);border:1px solid var(--line)}
+#pcp-tower .tw-egg-card.is-wait{border-color:var(--gold);background:linear-gradient(120deg,color-mix(in srgb,var(--gold-bg) 52%,var(--inset)),var(--inset))}
+#pcp-tower .tw-egg-card.is-done{opacity:.76;border-style:dashed}
+#pcp-tower .tw-egg-sprite{--sz:42px}
+#pcp-tower .tw-egg-info{min-width:0}
+#pcp-tower .tw-egg-info strong{display:block;font-size:13px;color:var(--gold);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pcp-tower .tw-egg-info small{display:block;font-size:10px;color:var(--muted)}
+#pcp-tower .tw-egg-badge{font-size:10px;font-weight:700;padding:2px 6px;border-radius:7px;background:var(--surface);color:var(--accent);border:1px solid var(--line);white-space:nowrap}
+#pcp-tower .tw-egg-card.is-wait .tw-egg-badge{background:var(--gold-bg);color:var(--gold);border-color:color-mix(in srgb,var(--gold) 50%,transparent)}
+#pcp-tower .tw-pool-fold{margin-top:10px}
+#pcp-tower .tw-pool-bar input{width:100%;flex:1}
+#pcp-tower .tw-pool-grid{display:flex;flex-wrap:wrap;gap:5px;max-height:210px;overflow:auto;padding-top:4px}
+#pcp-tower .tw-pool-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px 2px 4px;border-radius:999px;background:var(--inset);border:1px solid var(--line);font-size:11px;color:var(--ink)}
+#pcp-tower .tw-pool-ic{--sz:26px}
+
+/* v2.1.1: Global cropped Pokemon sprites (all 910+ forms, Kalos, Mega) */
+:is(#pcp-panel,#pcp-hud) .pcp-icon,#pcp-panel .mg-art{
+ --sz:36px;width:var(--sz);height:var(--sz);
+ background-repeat:no-repeat;
+ background-size:calc(var(--sz) * var(--bw, 1)) calc(var(--sz) * var(--bh, 1));
+ background-position:calc(var(--sz) * var(--bx, 0)) calc(var(--sz) * var(--by, 0));
+ image-rendering:pixelated;
+}
+#pcp-panel .pcp-icon.dx-icon{--sz:36px}
+#pcp-panel #pcp-elite .pcp-icon.el-sprite{--sz:40px}
+#pcp-panel .pcp-icon.family-icon{--sz:40px}
+#pcp-panel .mg-art{--sz:112px}
+#pcp-hud .pcp-icon.pcp-hud-sprite{--sz:34px}
+#pcp-hud .pcp-icon.pcp-mark-icon{--sz:32px}
+#pcp-panel #pcp-trade .pcp-swap-icon{width:40px;height:40px}
+#pcp-panel #pcp-trade .pcp-icon.pcp-swap-mon{--sz:40px}
+#pcp-panel #pcp-trade .pcp-swap-row{grid-template-columns:40px minmax(0,1fr) auto}
+#pcp-panel #pcp-trade #pcp-swap-matches button{grid-template-columns:40px minmax(0,1fr) auto;min-height:48px}
+#pcp-panel .hub-rank{grid-template-columns:24px 42px minmax(0,1fr) auto auto}
+@container (max-width:370px){
+ #pcp-panel #pcp-trade .pcp-swap-row{grid-template-columns:40px minmax(0,1fr)}
+}
+
+/* v2.1.1: Underground frameless Pokemon, Geode, Gem & Reward icons */
+#pcp-panel #pcp-mine .mine-values{gap:5px 11px}
+#pcp-panel #pcp-mine .mine-values span{background-color:transparent;border:none;border-radius:0;padding:1px 0;display:inline-flex;align-items:center}
+#pcp-mine .mine-team-icons{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:4px 0}
+#pcp-mine .mine-mon-chip{position:relative;display:inline-flex;align-items:center;gap:4px;padding:1px 0;border:none;border-radius:0;background:transparent;min-height:36px;line-height:1}
+#pcp-mine .mine-team-icons.is-compact{gap:3px 10px}
+#pcp-mine .mine-team-icons.is-compact .mine-mon-chip{min-height:30px;gap:3px}
+#pcp-mine .mine-mon-chip.is-shiny .mine-mon-ic{filter:drop-shadow(0 0 4px #ffdb8466)}
+#pcp-mine .mine-mon-chip.is-counter .mine-mon-ic{filter:drop-shadow(0 0 4px #7ce9ad66)}
+#pcp-mine .mine-mon-spr{display:inline-flex;align-items:center;justify-content:center}
+#pcp-panel #pcp-mine .pcp-icon.mine-mon-ic{--sz:42px}
+#pcp-panel #pcp-mine .mine-team-icons.is-compact .pcp-icon.mine-mon-ic{--sz:34px}
+#pcp-mine .mine-mon-fallback{font-size:12px;font-weight:650;color:var(--ink);padding:0 2px}
+#pcp-mine .mine-mon-star{font-style:normal;font-size:11px;color:var(--gold);font-weight:800}
+#pcp-mine .mine-mon-rank{font-style:normal;font-size:10px;font-weight:800;padding:1px 4px;border-radius:4px;background:var(--tint);color:var(--accent)}
+#pcp-mine .mine-mon-up{font-style:normal;font-size:10px;color:var(--good);font-weight:800}
+#pcp-mine .mine-mon-lv{font-size:11px;color:var(--muted);font-weight:600}
+#pcp-mine .mine-mon-lent{width:15px;height:15px;image-rendering:pixelated;object-fit:contain}
+#pcp-mine .mine-counter-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:4px}
+#pcp-mine .mine-deep-warn{display:grid;gap:4px}
+#pcp-mine .mine-active-step{display:grid;gap:2px;margin:3px 0}
+#pcp-mine .mine-geode-tag{display:inline-flex;align-items:center;gap:4px;vertical-align:middle;white-space:nowrap}
+#pcp-mine .mine-geode-ic{width:22px;height:22px;object-fit:contain;image-rendering:pixelated;flex:none;vertical-align:middle}
+#pcp-mine .mine-gem-row{display:flex!important;align-items:center;flex-wrap:wrap;gap:5px 7px;margin:4px 0}
+#pcp-mine .mine-gem-seq{font-size:11px;color:var(--muted);margin-right:2px}
+#pcp-mine .mine-gem-strip{display:inline-flex!important;align-items:center;flex-wrap:wrap;gap:5px}
+#pcp-mine .mine-gem-ic{position:relative;display:inline-flex!important;align-items:center;justify-content:center;width:24px;height:24px;border:none;border-radius:0;background:transparent;box-shadow:none;vertical-align:middle}
+#pcp-mine .mine-gem-ic.hub-hit{filter:drop-shadow(0 0 5px var(--accent));transform:scale(1.14)}
+#pcp-mine .mine-gem-img{width:24px;height:24px;object-fit:contain;image-rendering:pixelated;display:block}
+#pcp-mine .mine-xray-icons .mine-gem-ic{width:22px;height:22px}
+#pcp-mine .mine-xray-icons .mine-gem-img{width:22px;height:22px}
+#pcp-mine .mine-gem-up{position:absolute;right:-3px;top:-4px;font-style:normal;font-size:10px;font-weight:900;line-height:1;text-shadow:0 1px 2px #05111a,0 0 3px #05111a;pointer-events:none}
+#pcp-mine .mine-xray-icons{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px 6px;vertical-align:middle}
+#pcp-mine .mine-xray-floors{font-size:11px;font-weight:700;color:var(--pink);white-space:nowrap}
+
+/* v2.1.0: Elite one-click team & move ban controls */
+#pcp-elite .el-title-acts{display:inline-flex;flex-wrap:wrap;gap:5px;align-items:center}
+#pcp-elite #pcp-el-assemble{background:linear-gradient(120deg,#157678,#16699e);color:#fff;border-color:var(--accent);font-weight:750}
+#pcp-elite #pcp-el-ban{color:var(--gold);border-color:color-mix(in srgb,var(--gold) 50%,var(--line))}
+#pcp-elite .el-autoban-row{margin:-2px 0 5px;font-size:11px;color:var(--muted)}
+#pcp-elite #pcp-el-act-status{color:var(--accent);margin-bottom:4px}
+#pcp-elite #pcp-el-act-status.el-error{color:var(--danger)}
+
+#pcp-panel #pcp-mine .pg-scroll{overflow-anchor:none;scroll-behavior:auto}

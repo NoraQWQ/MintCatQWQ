@@ -1,0 +1,215 @@
+'use strict';
+// Public GitHub Releases updater with author ECDSA P-256 signature and SHA-256 verification.
+const updates = (()=>{
+  const repo='NoraQWQ/MintCatQWQ';
+  const directLatest='https://github.com/'+repo+'/releases/latest/download/update.json';
+  const directBase='https://github.com/'+repo+'/releases/download/';
+  const apiLatest='https://api.github.com/repos/'+repo+'/releases/latest';
+  const allowedUrl=/^https:\/\/(github\.com|api\.github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)\//;
+  const current=chrome.runtime.getManifest().version;
+  const publicKey='MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEPh3JpIMHC0jUGodIHqOHvk+x9jauKum59ChNr9q/xez0lW40AvbeO99Uo9L1GKNk0qDSMa4mjo4ACelLNN5eFw==';
+  const access='更新文件暂时不可用，请稍后重新检查。无需登录 GitHub。';
+  const invalid='更新清单格式或作者签名不正确，已停止更新。';
+
+  function decode(s){
+    const t=atob(s),out=new Uint8Array(t.length);
+    for(let i=0;i<t.length;i++)out[i]=t.charCodeAt(i);
+    return out;
+  }
+  function compare(a,b){
+    const right=b.split('.');
+    for(const [i,n] of a.split('.').entries()){
+      const diff=Number(n)-Number(right[i]);
+      if(diff)return diff;
+    }
+    return 0;
+  }
+  async function receive(url,max,onChunk,accept){
+    if(!allowedUrl.test(url))throw Error(invalid);
+    const ctl=new AbortController(),stop=()=>ctl.abort();
+    let idle=setTimeout(stop,8000);
+    const limit=setTimeout(stop,90000);
+    try{
+      const headers=accept?{Accept:accept}:undefined;
+      const res=await fetch(url,{signal:ctl.signal,referrerPolicy:'no-referrer',cache:'no-store',credentials:'omit',redirect:'follow',headers});
+      if(!res.ok||!allowedUrl.test(res.url)||/text\/html/i.test(res.headers.get('content-type')||''))throw Error(access);
+      const length=Number(res.headers.get('content-length'))||0;
+      if(length>max)throw Error(invalid);
+      const reader=res.body.getReader(),parts=[];
+      let size=0;
+      for(;;){
+        const {done,value}=await reader.read();
+        if(done)break;
+        clearTimeout(idle);idle=setTimeout(stop,10000);
+        size+=value.length;
+        if(size>max)throw Error(invalid);
+        parts.push(value);
+        onChunk(size,res.headers.get('content-encoding')?0:length);
+      }
+      return new Blob(parts).arrayBuffer();
+    }finally{clearTimeout(idle);clearTimeout(limit);ctl.abort()}
+  }
+  const routeStoreKey='pcpUpdateRoute';
+  async function loadPreferredRoute(){
+    if(typeof chrome==='undefined'||!chrome.storage?.local)return null;
+    try{const v=(await chrome.storage.local.get(routeStoreKey))[routeStoreKey];return typeof v==='string'?v:null}catch{return null}
+  }
+  function savePreferredRoute(source){
+    if(typeof chrome==='undefined'||!chrome.storage?.local)return;
+    try{void chrome.storage.local.set({[routeStoreKey]:source})}catch{}
+  }
+  async function routes(report,preferred,task){
+    const list=['direct','api'];
+    const chosen=preferred||await loadPreferredRoute();
+    if(list.includes(chosen))list.unshift(...list.splice(list.indexOf(chosen),1));
+    let last,attempt=0;
+    for(let round=0;round<2;round++){
+      if(round)await new Promise(resolve=>setTimeout(resolve,700));
+      for(const source of list){
+        const label=source==='api'?'GitHub Releases API':'GitHub Releases 直连';
+        const state={label,attempt:++attempt,max:list.length*2};
+        const tick=(size=0,total=0,done=false)=>report({...state,size,total,done});
+        tick();
+        try{
+          const out=await task(source,tick);
+          savePreferredRoute(source);
+          return out;
+        }catch(e){if(e.message===invalid)last=e}
+      }
+    }
+    throw last||Error(access+' 所有线路重试失败，请检查网络连接或稍后再试。');
+  }
+  async function verify(bytes){
+    try{
+      const {name,version,zipPath,sha256,changelog,signature}=JSON.parse(new TextDecoder().decode(bytes));
+      if(name!=='MintCatQWQ'||typeof version!=='string'||!/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(version)
+          ||version.split('.').some(x=>+x>65535)||zipPath!=='MintCatQWQ-v'+version+'.zip'
+          ||typeof sha256!=='string'||!/^[a-f0-9]{64}$/.test(sha256)||!Array.isArray(changelog)
+          ||changelog.length>16||changelog.some(x=>typeof x!=='string'||x.length>400))throw Error();
+      const key=await crypto.subtle.importKey('spki',decode(publicKey),{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+      const data=new TextEncoder().encode('PokeCatchQWQ/v1/'+JSON.stringify([version,zipPath,sha256,changelog]));
+      if(!await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,decode(signature),data))throw Error();
+      return {version,zipPath,sha256,changelog,newer:compare(version,current)>0};
+    }catch{throw Error(invalid)}
+  }
+  async function check(report=()=>{}){
+    return routes(report,null,async(source,tick)=>{
+      if(source==='direct'){
+        const raw=await receive(directLatest,65536,tick);
+        const info=await verify(raw);
+        tick(raw.byteLength,raw.byteLength,true);
+        return {...info,source,zipUrl:directBase+'v'+info.version+'/'+info.zipPath};
+      }
+      const relRaw=await receive(apiLatest,512*1024,tick,'application/vnd.github+json');
+      const rel=JSON.parse(new TextDecoder().decode(relRaw));
+      const assets=Array.isArray(rel?.assets)?rel.assets:[];
+      const meta=assets.find(a=>a?.name==='update.json'&&typeof a.browser_download_url==='string');
+      if(!meta||!allowedUrl.test(meta.browser_download_url))throw Error(access);
+      const raw=await receive(meta.browser_download_url,65536,tick);
+      const info=await verify(raw);
+      const zipAsset=assets.find(a=>a?.name===info.zipPath&&typeof a.browser_download_url==='string');
+      const zipUrl=zipAsset&&allowedUrl.test(zipAsset.browser_download_url)?zipAsset.browser_download_url:directBase+'v'+info.version+'/'+info.zipPath;
+      tick(raw.byteLength,raw.byteLength,true);
+      return {...info,source,zipUrl,size:Number(zipAsset?.size)||0};
+    });
+  }
+  async function download(info,report=()=>{}){
+    const fallbackUrl=directBase+'v'+info.version+'/'+info.zipPath;
+    const bytes=await routes(report,info.source,async(source,tick)=>{
+      let url=source==='direct'?fallbackUrl:(info.zipUrl||fallbackUrl);
+      if(source==='api'&&!info.zipUrl){
+        const relRaw=await receive(apiLatest,512*1024,()=>{} ,'application/vnd.github+json');
+        const rel=JSON.parse(new TextDecoder().decode(relRaw));
+        const zipAsset=(Array.isArray(rel?.assets)?rel.assets:[]).find(a=>a?.name===info.zipPath&&typeof a.browser_download_url==='string');
+        if(zipAsset&&allowedUrl.test(zipAsset.browser_download_url))url=zipAsset.browser_download_url;
+      }
+      const raw=await receive(url,24*1024*1024,(size,len)=>tick(size,len||info.size||0));
+      tick(raw.byteLength,raw.byteLength,true);
+      return raw;
+    });
+    const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+    if(info.sha256!==sha)throw Error('安装包 SHA-256 校验失败，未写入文件。');
+    return bytes;
+  }
+  return {current,check,download,verify,compare};
+})();
+
+if(typeof document==='undefined'){
+  importScripts('install.js');
+
+  const tabs=chrome.tabs;
+  const offlineSessions=new Map();
+  const sessionStore=chrome.storage?.session;
+  async function loadOfflineSessions(){
+    if(offlineSessions.size||!sessionStore)return;
+    try{
+      const saved=(await sessionStore.get('pcpOfflineGuards')).pcpOfflineGuards;
+      if(Array.isArray(saved))for(const row of saved){
+        if(row&&Number.isInteger(row.windowId)&&Number.isInteger(row.guardId)&&Number.isInteger(row.gameId))offlineSessions.set(row.windowId,row);
+      }
+    }catch{}
+  }
+  async function saveOfflineSessions(){
+    if(!sessionStore)return;
+    try{await sessionStore.set({pcpOfflineGuards:[...offlineSessions.values()]});}catch{}
+  }
+  async function ensureGuard(popupWindowId,gameWindowId,gameId){
+    if(!Number.isInteger(popupWindowId)||!Number.isInteger(gameWindowId)||!Number.isInteger(gameId)||popupWindowId===gameWindowId)return;
+    try{
+      const siblings=await tabs.query({windowId:gameWindowId});
+      if(siblings.length<=1){
+        await loadOfflineSessions();
+        const guard=await tabs.create({windowId:gameWindowId,url:'chrome://newtab/',active:false,openerTabId:gameId});
+        if(guard?.id){
+          offlineSessions.set(popupWindowId,{windowId:popupWindowId,guardId:guard.id,gameId});
+          await saveOfflineSessions();
+        }
+      }
+    }catch{}
+  }
+  chrome.windows.onRemoved.addListener(async windowId=>{
+    await loadOfflineSessions();
+    const session=offlineSessions.get(windowId);
+    if(!session)return;
+    offlineSessions.delete(windowId);
+    await saveOfflineSessions();
+    try{
+      if(session.guardId!==session.gameId){
+        await tabs.get(session.gameId);
+        await tabs.remove(session.guardId);
+      }
+    }catch{}
+  });
+  chrome.runtime.onInstalled.addListener(async ({reason,previousVersion})=>{
+    if(reason!=='update'||!previousVersion||updates.compare(updates.current,previousVersion)<=0)return;
+    const url=chrome.runtime.getManifest().content_scripts[0].matches;
+    const games=(await tabs.query({url}).catch(()=>[]))
+      .filter(t=>Number.isInteger(t.id)&&!t.discarded&&!t.pendingUrl);
+    await Promise.allSettled(games.map(t=>tabs.reload(t.id)));
+  });
+  let pending,lastCheck=null;
+  chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
+    if(sender.id!==chrome.runtime.id)return;
+    if(msg?.type==='pcp-guard-offline'&&typeof sender.url==='string'&&sender.url.startsWith(chrome.runtime.getURL('offline.html'))){
+      ensureGuard(msg.popupWindowId,msg.gameWindowId,msg.gameId).then(()=>reply(true),()=>reply(false));
+      return true;
+    }
+    if(!sender.tab || sender.frameId!==0)return;
+    if(msg?.type==='pcp-open-update'){
+      tabs.create({url:chrome.runtime.getURL('update.html'),windowId:sender.tab.windowId,openerTabId:sender.tab.id}).then(()=>reply(true),()=>reply(false));
+    }else if(msg?.type==='pcp-open-offline'&&/^pcp-watch-[a-f0-9-]{36}$/.test(msg.key||'')){
+      const game=sender.tab;
+      chrome.windows.create({url:chrome.runtime.getURL('offline.html')+'#'+msg.key,type:'popup',width:430,height:680,focused:true})
+        .then(async w=>{
+          if(!w?.id)return false;
+          await ensureGuard(w.id,game.windowId,game.id);
+          return true;
+        }).then(reply,()=>reply(false));
+    }else if(msg?.type==='pcp-check-update'){
+      if(lastCheck&&Date.now()-lastCheck.at<300000){reply({version:lastCheck.version,newer:lastCheck.newer});return}
+      pending??=updates.check().then(({version,newer})=>{lastCheck={version,newer,at:Date.now()};return {version,newer}},()=>({newer:false})).finally(()=>{pending=null});
+      pending.then(reply);
+    }else return;
+    return true;
+  });
+}

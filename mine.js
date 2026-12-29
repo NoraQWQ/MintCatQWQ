@@ -1,0 +1,1023 @@
+(()=>{
+"use strict";
+
+  let sbFrame=null,sbPort=null,sbBooting=null,sbBundle='',sbSeq=0;
+  const sbPending=new Map();
+
+  function openSandbox(){
+    if(sbPort&&sbFrame?.isConnected)return Promise.resolve(sbPort);
+    return new Promise((resolve,reject)=>{
+      const url=chrome?.runtime?.getURL?.('ug-sandbox.html');
+      if(!url)return reject(new Error('no sandbox url'));
+      if(sbFrame){sbPort?.close();sbPort=null;sbBundle='';try{sbFrame.remove();}catch{}sbFrame=null;}
+      const iframe=document.createElement('iframe');
+      if(chrome.runtime.ios)iframe.setAttribute('sandbox','allow-scripts');
+        iframe.src=url;
+      iframe.style.cssText='position:fixed;width:0;height:0;border:0;opacity:0;pointer-events:none;left:-9999px;top:-9999px;';
+      const timer=setTimeout(()=>{try{iframe.remove();}catch{}sbFrame=null;reject(new Error('sandbox timeout'));},15000);
+      iframe.addEventListener('load',()=>{
+        try{
+          const ch=new MessageChannel();
+          const port=ch.port1;
+          port.onmessage=e=>{
+            const msg=e.data;
+            if(!msg)return;
+            if(msg.type==='ready'){
+              clearTimeout(timer);
+              sbPort=port;
+              resolve(port);
+              return;
+            }
+            if(msg.type==='idle-reset'){
+              sbBundle='';
+              return;
+            }
+            const cb=sbPending.get(msg.id);
+            if(cb){
+              if(msg.proofProgress){cb.progress?.(msg.proofProgress);return}
+              sbPending.delete(msg.id);
+              if(msg.ok)cb.resolve(msg.data);
+              else cb.reject(new Error(msg.error||'sandbox error'));
+            }
+          };
+          iframe.contentWindow.postMessage({type:'spider-ug-sandbox:connect'},'*',[ch.port2]);
+        }catch(err){
+          clearTimeout(timer);
+          try{iframe.remove();}catch{}
+          sbFrame=null;
+          reject(err);
+        }
+      },{once:true});
+      iframe.addEventListener('error',()=>{clearTimeout(timer);try{iframe.remove();}catch{}sbFrame=null;reject(new Error('sandbox load error'));},{once:true});
+      (document.documentElement||document.body).appendChild(iframe);
+      sbFrame=iframe;
+    });
+  }
+
+  function sbCall(payload,timeoutMs=25000,progress){
+    return new Promise((resolve,reject)=>{
+      if(!sbPort)return reject(new Error('sandbox disconnected'));
+      const id=++sbSeq;
+      const timer=timeoutMs==null?null:setTimeout(()=>{sbPending.delete(id);reject(new Error('sandbox call timeout'));},timeoutMs);
+      sbPending.set(id,{
+        progress,
+        resolve:data=>{clearTimeout(timer);resolve(data);},
+        reject:err=>{clearTimeout(timer);reject(err);}
+      });
+      sbPort.postMessage({...payload,id});
+    });
+  }
+
+  async function ensureSandbox(){
+    const {src,build}=await globalThis.PCPLocal.rules();
+    const bundle=chrome.runtime.getManifest().version+':'+build+':'+src.length;
+    if(sbPort&&sbFrame?.isConnected&&sbBundle===bundle)return true;
+    if(sbBooting)return sbBooting;
+    sbBooting=(async()=>{
+      await openSandbox();
+      await sbCall({type:'boot',src,bundle},90000);
+      sbBundle=bundle;
+
+      return true;
+    })().finally(()=>{sbBooting=null;});
+    return sbBooting;
+  }
+
+
+  const who=()=>{try{return globalThis.PCPCommon?globalThis.PCPCommon.trainerKey(getSave()):(t=>t?t.since+':'+t.id:'')(getSave()?.trainer)}catch{return ''}};
+  let getSave=()=>JSON.parse(localStorage.getItem('gachamon-save-v1'));
+  let trainer='';const preferenceKey=k=>'pcp-'+k+'-'+trainer;
+  const prefs={
+    async get(keys){const out={};for(const k of keys){try{const v=localStorage.getItem(preferenceKey(k));if(v!=null)out[k]=JSON.parse(v)}catch{}}return out},
+    async set(data){for(const [k,v] of Object.entries(data))localStorage.setItem(preferenceKey(k),JSON.stringify(v))}
+  };
+  const {port1:port,port2}=new MessageChannel(),pending=new Map();
+  let seq=0;
+  port.onmessage=async({data:m})=>{
+    if(m.ready)return;
+    if(m.finishProof){sbPort?.postMessage({type:'finish-proof'});return}
+    if(m.cancelProof){sbPort?.postMessage({type:'cancel-proof'});return}
+    if(!m.sim){pending.get(m.id)?.(m.data);return}
+    try{
+      const task={...m.data,type:m.proof?'proof':m.boot?'sync':'sim'};
+      let data;
+      if(m.boot){
+        // Recreate a stale simulation context once, before scheduling any jobs.
+        for(let attempt=0;attempt<2;attempt++){
+          try{await ensureSandbox();data=await sbCall(task);break}
+          catch(err){
+            sbBundle='';
+            sbFrame?.remove();
+            if(attempt)throw err;
+          }
+        }
+      }else data=await sbCall(task,m.proof?null:25000,
+        p=>port.postMessage({simReply:m.sim,proofProgress:p}));
+      port.postMessage({...data,ok:true,simReply:m.sim});
+    }catch(err){console.warn('[PokeCatchQWQ] 隔离模拟启动失败：'+(err?.message||err));port.postMessage({ok:false,simReply:m.sim})}
+  };
+  window.postMessage({type:'pcp-mine-port'},location.origin,[port2]);
+  function send(type,payload){
+    return new Promise(resolve=>{
+      const id=++seq,op=type.slice('mega-mine-'.length);
+      function done(value){pending.delete(id);clearTimeout(t);resolve(value)}
+      const t=setTimeout(()=>done({error:'连接未就绪，请刷新游戏页面。'}),4500);
+      pending.set(id,done);port.postMessage({...payload,id,op});
+    });
+  }
+function mount(readSave,iconImg){
+  if(readSave)getSave=readSave;
+  'use strict';
+  const byId=id=>document.getElementById(id);
+  const module=byId('pcp-mine'),results=byId('mine-results'),status=byId('mine-status');
+  const stopButton=byId('mine-stop'),progress=byId('mine-progress');
+
+  const progressRow=byId('mine-progress-row'),percent=byId('mine-percent'),elapsed=byId('mine-elapsed');
+  const scanDepthKey='mineScanDepthV2',scanTripsKey='mineScanTrips',foldKey='mineFoldStates';
+  const completedTime=byId('mine-completed-time'),finished=byId('mine-finished');
+  const tiers=['常见','少见','稀有','传说','至尊'];
+  const geodeKeys=['common','uncommon','rare','legendary','mega'];
+  const count=n=>Number(n).toLocaleString('zh-CN',{maximumFractionDigits:2});
+  const monLabel=mon=>(mon.shiny?'✦ ':'')+mon.name+
+    (mon.level?' Lv.'+mon.level:'')+(mon.rank?' '+mon.rank+' 阶':'');
+  const nameTeam=team=>(team||[]).map(monLabel).join('、');
+  function create(tag,value,className){
+    const el=document.createElement(tag);
+    if(value!=null)el.textContent=value;
+    if(className)el.className=className;
+    return el;
+  }
+  function geodeIcon(tierIndex,cls='mine-geode-ic'){
+    const img=create('img',null,cls);
+    const key=geodeKeys[tierIndex]||'mega';
+    img.src=chrome.runtime.getURL('icons/geode-'+key+'.png');
+    img.alt=tiers[tierIndex]||'晶洞';
+    img.title=(tiers[tierIndex]||'')+'晶洞';
+    return img;
+  }
+  function teamIcons(team,{compact=false,counters=null}={}){
+    const wrap=create('div',null,'mine-team-icons'+(compact?' is-compact':''));
+    const list=Array.isArray(team)?team:[];
+    if(!list.length){wrap.textContent='队伍未显示';return wrap}
+    const counterNames=new Set((counters||[]).map(c=>typeof c==='string'?c:c?.name).filter(Boolean));
+    const friendBallUrl=chrome.runtime.getURL('icons/friend-ball.png');
+    for(const mon of list){
+      const label=monLabel(mon);
+      const isCounter=counterNames.has(mon.name);
+      const chip=create('span',null,'mine-mon-chip'+(mon.shiny?' is-shiny':'')+(isCounter?' is-counter':''));
+      chip.title=label+(isCounter?' · 属性占优':'');
+      if(mon.id&&typeof iconImg==='function'){
+        const spr=create('span',null,'mine-mon-spr');
+        spr.innerHTML=iconImg(mon.id,'mine-mon-ic',mon.shiny);
+        chip.append(spr);
+      }else{
+        chip.append(create('span',mon.name,'mine-mon-fallback'));
+      }
+      if(mon.shiny)chip.append(create('i','✦','mine-mon-star'));
+      if(mon.rank>0)chip.append(create('i','R'+mon.rank,'mine-mon-rank'));
+      if(isCounter)chip.append(create('i','▲','mine-mon-up'));
+      if(mon.lent){
+        const fb=create('img',null,'mine-mon-lent');
+        fb.src=friendBallUrl;fb.alt='借';fb.title=mon.lent.name?'借自 '+mon.lent.name:'好友借出';
+        chip.append(fb);
+      }
+      if(mon.level&&!compact)chip.append(create('small','Lv.'+mon.level,'mine-mon-lv'));
+      wrap.append(chip);
+    }
+    return wrap;
+  }
+  function section(title){
+    const card=create('section',null,'casino-block');
+    card.append(create('h3',title));
+    return card;
+  }
+  const foldStates=new Map();
+  function saveFoldStates(){
+    try{void prefs.set({[foldKey]:Object.fromEntries(foldStates)}).catch(()=>{});}catch{}
+  }
+  function foldSection(title,hint,key,defaultOpen=false){
+    const k=key||String(title||'').replace(/\d+/g,'#');
+    const card=create('details',null,'casino-block mine-fold');
+    if(foldStates.has(k)?foldStates.get(k):defaultOpen)card.open=true;
+    card.addEventListener('toggle',()=>{
+      if(card.isConnected&&trainer===who()&&foldStates.get(k)!==card.open){
+        foldStates.set(k,card.open);
+        saveFoldStates();
+      }
+    });
+    const sum=create('summary',null,'mine-fold-summary');
+    sum.append(create('span',title));
+    if(hint)sum.append(create('span',hint,'mine-fold-hint'));
+    card.append(sum);
+    return card;
+  }
+  function row(label,sub){
+    const out=create('div',null,'mine-row');
+    out.append(create('strong',label));
+    if(sub)out.append(create('span',sub));
+    return out;
+  }
+  function geodes(values,estimated=false){
+    return (values||[]).flatMap((n,i)=>n>=(estimated ? .05 : 1)?[tiers[i]+'晶洞 '+(estimated?'≈ ':'×')+count(n)]:[]).reverse();
+  }
+  function chips(values){
+    const list=create('div',null,'mine-values');
+
+    for(const value of values){
+      const label=typeof value==='string'?value:value.label;
+      const i=tiers.findIndex(t=>label.startsWith(t+'晶洞'));
+      const tier=value&&typeof value==='object'&&Number.isInteger(value.tier)?value.tier:i;
+      const chip=create('span',label,tier>=0?'hub-g'+tier:'');
+      const id=value&&typeof value==='object'?value.id:null,src=i>=0?chrome.runtime.getURL('icons/geode-'+['common','uncommon','rare','legendary','mega'][i]+'.png'):
+        id&&/^[a-z0-9-]+$/.test(id)?'/assets/items/'+id+'.png':'';
+      if(src){
+        const img=create('img',null,'mint-drop');img.alt='';img.loading='lazy';img.onerror=()=>img.remove();img.src=src;chip.prepend(img);
+      }
+      list.append(chip);
+    }
+    return list;
+  }
+  function loot(loot){
+    const fossil={138:'helix-fossil',140:'dome-fossil',142:'old-amber',345:'root-fossil',347:'claw-fossil',408:'skull-fossil',410:'armor-fossil',564:'cover-fossil',566:'plume-fossil',696:'jaw-fossil',698:'sail-fossil'};
+    return [...geodes(loot.geodes),...loot.plates,...loot.fossils.map((label,i)=>({label,id:fossil[loot.fossilIds?.[i]]})),
+      ...loot.items.map(item=>({id:item.id,label:item.name+' ×'+count(item.count)})),
+      ...(loot.shards?[{id:'event-shard',label:'活动碎片 ×'+count(loot.shards)}]:[]),...(loot.money?['₽ '+count(loot.money)]:[])];
+  }
+  function setup(send){
+    let quality=4,type='',other=false;
+    const elementNames={normal:'一般',fire:'火',water:'水',electric:'电',grass:'草',ice:'冰',fighting:'格斗',poison:'毒',ground:'地面',flying:'飞行',psychic:'超能力',bug:'虫',rock:'岩石',ghost:'幽灵',dragon:'龙',dark:'恶',steel:'钢',fairy:'妖精'};
+    const goalName=(q,t)=>(q===-1?'全部':tiers[q])+'晶洞 · '+(t?t.split(',').map(k=>elementNames[k]).join('、')+'属性':'不限属性');
+    const grade=(i,v)=>create('span',v,'hub-g'+i);
+    function gemBadge(g,origTier,hit=false){
+      const tName=elementNames[g.type]||'未知';
+      const upgraded=origTier!=null&&g.to!==origTier;
+      const tip=(upgraded?'升阶↑':'')+(tiers[g.to]||'')+' · '+tName+'晶石';
+      if(!Object.hasOwn(elementNames,g.type)){
+        const fallback=grade(g.to,(upgraded?'↑':'')+tName);
+        fallback.title=tip;
+        if(hit)fallback.classList.add('hub-hit');
+        return fallback;
+      }
+      const badge=create('span',null,'mine-gem-ic t'+g.to+(upgraded?' is-up':'')+(hit?' hub-hit':''));
+      badge.title=tip;
+      const img=create('img',null,'mine-gem-img');
+      img.src=chrome.runtime.getURL('icons/gem-'+g.type+'.png');
+      img.alt=tName;
+      badge.append(img);
+      if(upgraded)badge.append(create('i','↑','mine-gem-up hub-g'+g.to));
+      return badge;
+    }
+    function geodeGrade(tierIndex,text,extra=''){
+      const wrap=create('span',null,'mine-geode-tag'+(extra?' '+extra:''));
+      wrap.append(geodeIcon(tierIndex),grade(tierIndex,text));
+      return wrap;
+    }
+    function gemList(items,filter=-1){
+      const box=create('div',null,'hub-types');
+      const selectedTypes=type?type.split(','):[];
+      for(let t=4;t>=0;t--){
+        const group=items.filter(x=>x.t===t);
+        if(!group.length||filter>=0&&filter!==t)continue;
+        const line=create('div',null,'mine-gem-row');
+        line.append(geodeGrade(t,'×'+group.length));
+        const start=group[0].n;
+        line.append(create('small','#'+start+(group.length>1?'–'+group.at(-1).n:''),'mine-gem-seq'));
+        const strip=create('span',null,'mine-gem-strip');
+        group.forEach(g=>{
+          const isHit=selectedTypes.includes(g.type)&&(quality<0||quality===t);
+          strip.append(gemBadge(g,t,isHit));
+        });
+        line.append(strip);
+        box.append(line);
+      }
+      return box;
+    }
+    function valuesBox(a,all=true){
+      const box=create('span',null,'hub-values');
+      for(let i=4;i>=0;i--)if(all||i===quality||i===4)box.append(grade(i,tick(a[i])+tiers[i]));
+      if(all)box.append(create('span',tick(sumLoot(a,5))+'糖果','hub-sweets'));
+      return box;
+    }
+
+    const colors=['#b0ad9a','#f78459','#62adff','#f4cf46','#6acc73','#6adbe0','#dc6655','#bf74e0','#dfb569','#9eaafe','#fe6896','#b7cb42','#d7bf7b','#a992da','#937ffa','#b29994','#a7bdcf','#ff9acc'];
+    function choice(parent,title,on,running,action,color){
+      const b=create('button',title,'mint-choice');
+      b.type='button';b.disabled=running;b.setAttribute('aria-pressed',String(on));
+      if(color)b.style.setProperty('--choice',color);
+      b.onclick=action;parent.append(b);
+    }
+    function filters(card,running,box){
+      const selected=new Set(type?type.split(','):[]);
+      function save(){
+        type=box.checked?'':[...selected].sort().join(',');
+        if(box.checked)quality=4;
+        goal=box.checked?'supreme':quality===-1&&!type?'balanced':'pick';
+        void prefs.set({mineSupremeOnly:box.checked,gemQuality:quality,gemType:type}).catch(()=>{});
+        stamp='';void perform('filter');
+      }
+      box.onchange=save;
+      if(box.checked)return;
+      const tier=create('div',null,'mint-grid'),attr=create('div',null,'mint-grid');
+      tier.id='hub-quality';attr.id='hub-type';
+      for(const q of [4,3,2,1,0,-1])choice(tier,q<0?'全部品质':tiers[q]+'晶洞',quality===q,running,()=>{quality=q;save()});
+      Object.entries(elementNames).forEach(([k,v],i)=>choice(attr,v,selected.has(k),running,()=>{
+        if(selected.has(k))selected.delete(k);else selected.add(k);save();
+      },colors[i]));
+      card.append(create('b','倾向品质'),tier,create('b','开出属性 · 多选，不选即全部'),attr);
+    }
+    const tierHint='先比全天至尊和传说，再保双至尊、尽量每趟有晶洞，之后比较稀有、少见、常见和其他物品。';
+    const shardText=r=>'直掉 '+count(Math.round(r.shards))+' · 含晶洞估值约 '+count(Math.round(r.shardEq))+' 碎片';
+    let goal='supreme';
+    let verify='off';
+    const proofHint='依次比较至尊、传说、稀有、少见、常见，再看糖果和其他物品。';
+
+    function verificationControls(card,running){
+      const mode=create('div',null,'mint-grid');mode.id='mine-verification';mode.setAttribute('aria-label','求解方式');
+      for(const [k,title] of [['off','快速规划'],['sample','候选验证']])
+        choice(mode,title,verify===k,running,()=>{verify=k;stamp='';void perform('filter')});
+      card.append(mode);
+      if(verify==='sample')card.append(create('div','按选定目标验证候选方案。不限时，搜索中可随时采用当前最优。','day-note'));
+    }
+    function proofPanel(p,stale){
+      const card=create('div',null,'mine-proof');
+      if(p.error){card.append(create('div',p.error+' 以下仅为快速规划，尚无上界。','day-warn'));return card}
+      const scope='候选表';
+      const head=create('div',null,'mine-proof-head');
+      head.append(create('b',scope+(p.exact?' · 模型内最优':' · 当前可行解')),
+        create('span',p.exact?'差距 0':'尚未证优',p.exact?'day-gain':'day-warn'));
+      card.append(head);
+      const metrics=['至尊','传说','稀有','少见','常见','糖果及物品','糖果','有晶洞趟数','有收益趟数','派遣趟数','逐趟保底至尊','逐趟保底传说','收齐时间','时长','战力'];
+      if(p.preference===1)metrics.unshift('晶洞与糖果');if(p.preference===2)metrics.unshift('偏好命中','所选品质');
+      const f=x=>Number(x.toFixed(3)).toLocaleString('zh-CN',{maximumFractionDigits:3});
+      const i=p.first;
+      if(!p.exact&&i>=0&&i<12+(p.preference||0)){
+        if(i>0)card.append(create('div',metrics.slice(0,Math.min(i,5)).join('、')+'已达模型上界。','day-gain'));
+        card.append(create('div',metrics[i]+'可行值 '+f(p.lower[i])+'，上界 '+f(p.upper[i])+'，最多差 '+f(p.gap)+'。','day-note'));
+      }else if(!p.exact)card.append(create('div','各档收益已达上界，尚未证明耗时和战力最优。','day-note'));
+      const detail=create('details',null,'day-totals');
+      detail.append(create('summary','查看验证依据 · '+count(p.states)+' 个搜索状态'));
+      const grid=create('div',null,'mine-proof-grid');
+      for(const h of ['目标','初始','可行','上界'])grid.append(create('b',h));
+      for(const k of metrics.map((_,i)=>i).filter(i=>i<=7+(p.preference||0)&&i!==5+(p.preference||0)))for(const txt of [metrics[k],f(p.baseline[k]),f(p.lower[k]),f(p.upper[k])])grid.append(create('span',txt));
+      detail.append(grid,create('div','各项按优先级排序。上界以优先目标不受损为前提，不同项的上界未必能同时达到。','day-meta'),
+        create('div',count(p.actions)+' 个动作 · 新模拟 '+count(p.sims)+' 次 · 缓存命中 '+count(p.cache)+' 次','day-meta'),
+        create('div','上界计算 '+count(p.packStates)+' 个状态 · 全程 '+f(p.totalMs/1000)+' 秒','day-meta'),
+        create('div','剪枝 '+count(p.cuts)+' 次 · 重复状态 '+count(p.hits)+' 次 · 搜索 '+p.ms+' 毫秒','day-meta'),
+        create('div','同一只队员当天只用一次。每趟预留所有备选队员，按最慢分支排时间。自选偏好按累计开洞顺序估算，验证范围限候选队伍和起点。','day-note'),
+        create('div','按可抽主题等概率计算，按时收回。上界仅针对本次动作表和预留方式。未覆盖所有临场改派。初始列为重新核对后可行的快速方案或其前缀。','day-note'));
+      if(!stale){
+        const button=create('button','导出匿名验证数据');button.type='button';button.id='mine-export-proof';
+        button.onclick=async()=>{
+          const data=await send('mega-mine-benchmark',{});
+          if(data?.problem?.schema!==1){button.textContent='数据已变化，请重新规划';return}
+          const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+          const link=create('a');link.href=url;link.download='mine-benchmark.json';link.click();
+          setTimeout(()=>URL.revokeObjectURL(url),30000);
+        };
+        detail.append(button);
+      }
+      if(p.failed)card.append(create('div',count(p.failed)+' 个模拟结果无效，已从候选表排除。','day-warn'));
+      card.append(detail);
+      return card;
+    }
+
+    function stepper(id,title,value,min,max,running,commit){
+      const wrap=create('div',null,'mint-step'),input=create('input');
+      const label=create('label',title);label.htmlFor=id;
+      Object.assign(input,{id,type:'number',value,min,max,step:1,disabled:running,inputMode:'numeric'});
+      input.setAttribute('aria-label',title);
+      wrap.append(label,input);
+      let repeat,held=false;
+      const normalize=()=>Math.min(max,Math.max(min,Math.trunc(input.valueAsNumber)));
+      const finish=()=>{
+        clearTimeout(repeat);held=false;
+        window.removeEventListener('blur',finish);
+        const n=Number.isFinite(normalize())?normalize():value;
+        input.value=String(n);
+        if(n!==value&&wrap.isConnected){value=n;commit(n);stamp='';void perform('filter')}
+      };
+      input.onchange=finish;
+      input.onkeydown=e=>{if(e.key==='Enter')input.blur()};
+      for(const d of [1,-1]){
+        const b=create('button',d>0?'▲':'▼');b.type='button';b.disabled=running;
+        b.setAttribute('aria-label',(d>0?'增加':'减少')+title);
+        const step=()=>{input.value=String(Math.min(max,Math.max(min,(Number.isFinite(normalize())?normalize():value)+d)))};
+        b.onpointerdown=e=>{
+          if(!e.isPrimary||e.button!==0||held)return;
+          e.preventDefault();b.setPointerCapture(e.pointerId);held=true;step();
+          window.addEventListener('blur',finish);
+          repeat=setTimeout(function tick(){
+            if(!held||!wrap.isConnected)return finish();
+            step();repeat=setTimeout(tick,48);
+          },340);
+        };
+        b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>{if(held)finish()};
+        b.onclick=e=>{if(e.detail===0){step();finish()}};
+        wrap.append(b);
+      }
+      wrap.isHeld=()=>held;
+      return wrap;
+    }
+    const branchState=new Map();
+    const tick=n=>Number.isInteger(n)?String(n):n.toFixed(1);
+    const sumLoot=(a,k)=>a.slice(k,k+5).reduce((x,y)=>x+y,0);
+    function dayLoot(a){
+      const names=['常见','少见','稀有','传说','至尊','S','M','XL','特大','神奇'];
+      const bits=ix=>ix.filter(i=>a[i]).map(i=>names[i]+' '+tick(a[i])).join(' · ');
+      const geos=bits([4,3,2,1,0]),sweets=bits([9,8,7,6,5]);
+      return [geos&&'晶洞　'+geos,sweets&&'糖果　'+sweets].filter(Boolean).join('\n')||'预计无晶洞或糖果';
+    }
+    function dayClock(e,d,stale){
+      if(!stale&&e.at<=d.anchor)return '现在';
+      const dt=new Date(e.at);
+      return (dt.toDateString()!==new Date(d.anchor).toDateString()?'次日 ':'')+
+        [dt.getHours(),dt.getMinutes(),dt.getSeconds()].map(x=>String(x).padStart(2,'0')).join(':');
+    }
+    const minutes=ms=>ms<60000?Math.ceil(ms/1000)+' 秒':Math.ceil(ms/60000)+' 分钟';
+    function spanTime(ms){
+      const n=Math.round(ms/60000),h=Math.floor(n/60);
+      if(!h)return n?n+' 分钟':'不到 1 分钟';
+      return h+' 小时'+(n%60?' '+n%60+' 分钟':'');
+    }
+    function dayTiming(d,stale){
+      const box=create('div',null,'day-timing'),end=d.late?.length?d.events.filter(e=>!e.active).at(-1):d.events.at(-1);
+      let active=d.events.filter(e=>e.active&&e.at>d.anchor).length,peak=active,first=0;
+      for(const e of d.events){
+        if(e.back){if(e.at>d.anchor)active--}
+        else{
+          if(e.at===d.anchor)first++;
+          peak=Math.max(peak,++active);
+        }
+      }
+      const line=create('div');
+      line.append(create('b',(d.late?.length?'新派收齐 ':'预计收齐 ')+dayClock(end,d,stale)),create('span','约 '+spanTime(end.at-d.anchor)));
+      box.append(line,create('div','首批新派 '+first+' 栏 · 最多 '+peak+' 栏并行','day-meta'));
+      const held=d.events.filter(e=>!e.back&&e.known&&e.at>d.anchor&&e.loot[4]>0&&!d.events.some(x=>x.active&&x.bay===e.bay));
+      if(held.length)box.append(create('div',held.map(e=>(e.bay+1)+' 号栏'+e.theme+'留到第 '+e.index+' 趟，预计至尊 ×'+tick(e.loot[4])).join('。'),'day-meta'));
+      if(d.timeSaved>=60000)box.append(create('div','保留晶洞收益，提前 '+spanTime(d.timeSaved)+' 收齐','day-gain'));
+      const overnight=d.events.filter(e=>e.back&&!e.active&&e.at>=d.deadline).length;
+      if(overnight)box.append(create('div',overnight+' 趟跨游戏日收回，均在重置前出发，计入今天的派遣次数。','day-meta'));
+      return box;
+    }
+    function branchRow(b,showNext){
+      const card=create('div',null,'pcp-day-case'+(b.loot?.[4]?' has-supreme':''));
+      card.dataset.theme=b.key;
+      const title=create('div',null,'pcp-day-case-title');
+      title.append(create('b',b.theme));
+      if(!b.team){
+        title.append(create('span','未找到可用队伍','day-warn'));
+        card.append(title);return card;
+      }
+      const gems=sumLoot(b.loot,0),best=b.loot.slice(0,5).findLastIndex(n=>n>0);
+      if(best>=0)title.append(geodeGrade(best,'×'+b.loot[best]+(best===4&&b.supremeFloors.length?' · 第 '+b.supremeFloors.join('、')+' 层':'')));
+      else title.append(create('strong','预计无晶洞','day-warn'));
+      card.append(title,teamIcons(b.team,{counters:b.counterMons||b.counters}));
+      card.append(create('div',b.start+' 层起 · '+(b.depth>=b.start?'预计到 '+b.depth+' 层':'可能未过起点')+' · 约 '+minutes(b.duration)+' · 糖果 '+sumLoot(b.loot,5)+' 颗'+(b.other?' · 其他物品 '+b.other+' 件':''),'day-meta'));
+      if(b.counterMons?.length){
+        const cRow=create('div',null,'day-gain mine-counter-row');
+        cRow.append(create('span','属性占优 '),teamIcons(b.counterMons,{compact:true}));
+        card.append(cRow);
+      }else if(b.counters?.length)card.append(create('div','属性占优 · '+b.counters.join('、'),'day-gain'));
+      if(b.target?.length>=2&&b.depth<b.target[1])card.append(create('div','双至尊在 '+b.target.slice(0,2).join('、')+' 层，距第二个还差 '+(b.target[1]-b.depth)+' 层。','day-warn'));
+      card.append(create('div',shardText(b),'day-meta'));
+      if(best>=0&&gems>b.loot[best]){
+        const grades=create('span',null,'hub-values');
+        for(let i=best-1;i>=0;i--)if(b.loot[i])grades.append(geodeGrade(i,'×'+b.loot[i]));
+        card.append(grades);
+      }
+      if(showNext&&b.nextThemes?.length)card.append(create('div','派出后该栏可抽到　'+b.nextThemes.join('、'),'pcp-day-next'));
+      return card;
+    }
+    // Use only the game's own expedition controls. Never activate its
+    // launch button, collect an expedition or write to the game save.
+    let assembling=false,pointer=9000;
+    async function pickTeam(e,d){
+      const owner=trainer;
+      const bay=document.querySelector('#ug-root [data-ug-bays] .ug-bay[data-bay="'+e.bay+'"]');
+      const open=bay?.querySelector('[data-ug-slot^="'+e.bay+'."]');
+      const scene=bay?.querySelector('.ug-scene');
+      const branch=e.branches.find(x=>scene?.classList.contains('t-'+x.key));
+      const check=()=>{
+        const u=getSave()?.under;
+        if(!owner||owner!==who()||owner!==trainer||!u||u.day!==d.day)throw Error('存档或日期已变，请重新规划。');
+        if((u.n??0)!==e.run)throw Error('请按计划顺序组队，当前应派第 '+((u.sent||0)+1)+' 趟。');
+        if(u.slots?.some(s=>s?.bay===e.bay))throw Error('请先手动收回这栏的队伍。');
+        if(!open||open.disabled||!open.getClientRects().length)throw Error('请先打开游戏的地下通道派遣页，确认该栏空闲。');
+        if(!branch?.uids||branch.uids.length!==3||new Set(branch.uids).size!==3)throw Error('当前矿道与计划不符，请重新规划。');
+      };
+      check();
+      if(document.querySelector('#evt-pick.open'))throw Error('请先关闭游戏中已打开的选队窗口。');
+      open.click();
+      const wait=async (fn,reason)=>{
+        for(let i=0;i<20;i++){
+          const v=fn();if(v)return v;
+          await new Promise(r=>setTimeout(r,35));
+        }
+        throw Error(reason);
+      };
+      const modal=await wait(()=>document.querySelector('#evt-pick.open:has(.ug-leg)'),'未打开地下通道选队窗口。');
+      const select=()=>modal.querySelector('#evt-go [data-ug-from]');
+      function guard(){
+        const u=getSave()?.under;
+        if(owner!==who()||owner!==trainer||u?.day!==d.day||(u.n??0)!==e.run||!modal.matches('.open')||
+           !modal.querySelector('.ug-leg')||modal.querySelectorAll('#evt-team .slot').length!==3||
+           (select()&&select().dataset.ugFrom!==String(e.bay)))throw Error('选队窗口或存档已变化，已停止操作。');
+        if(!select()?branch.start!==1:![...select().options].some(o=>!o.disabled&&Number(o.value)===branch.start))
+          throw Error('游戏当前不允许这个起点，请重新规划。');
+      }
+      guard();
+      const search=modal.querySelector('#evt-search');
+      if(!search)throw Error('未找到游戏的队员搜索框。');
+      const old=search.value,tab=modal.querySelector('#evt-seg [data-tab].on')?.dataset.tab;
+      const switchTab=t=>modal.querySelector('#evt-seg [data-tab="'+t+'"]:not(.on)')?.click();
+      const query=name=>{search.value=name;search.dispatchEvent(new Event('input',{bubbles:true}))};
+      const slots=()=>[...modal.querySelectorAll('#evt-team .slot.filled[data-uid]')];
+      const ids=()=>slots().map(s=>s.dataset.uid);
+      const wanted=branch.uids;
+      const tap=el=>{
+        guard();
+        if(!el?.isConnected||!el.getClientRects().length||el.matches('.evt-lock,.ug-out,[disabled],[aria-disabled=true]'))throw Error('队员当前不可选，请检查占用和筛选条件。');
+        const opt={bubbles:true,cancelable:true,button:0,pointerType:'mouse',pointerId:++pointer,isPrimary:true};
+        el.dispatchEvent(new PointerEvent('pointerdown',{...opt,buttons:1}));
+        el.dispatchEvent(new PointerEvent('pointerup',opt));
+      };
+      async function locate(uid){
+        guard();
+        const t=uid.startsWith('f:')?'lend':'pc';
+        switchTab(t);
+        const name=branch.names[wanted.indexOf(uid)];
+        query(name);
+        const el=await wait(()=>[...modal.querySelectorAll('#evt-'+t+' .pc-cell[data-uid]')].find(x=>x.dataset.uid===uid&&x.getClientRects().length),
+          '找不到指定的 '+name+'，请检查好友、队员占用或搜索筛选。');
+        if(el.matches('.evt-lock,.ug-out,[disabled],[aria-disabled=true]'))throw Error(name+' 当前不可用。');
+        return el;
+      }
+      try{
+        const before=ids();
+        for(const uid of wanted)if(!before.includes(uid))await locate(uid);
+        if(ids().join()!==before.join())throw Error('选队期间队员已变动，已停止。');
+        let keep=0;
+        while(keep<before.length&&before[keep]===wanted[keep])keep++;
+        for(let i=before.length-1;i>=keep;i--){
+          tap(slots()[i]);
+          if(ids().join()!==before.slice(0,i).join())throw Error('移除队员未生效，请检查当前选队。');
+        }
+        for(let i=keep;i<wanted.length;i++){
+          tap(await locate(wanted[i]));
+          if(ids().join()!==wanted.slice(0,i+1).join())throw Error('游戏未按计划选中队员，请检查当前选队。');
+        }
+        guard();
+        const floor=select();
+        if(floor&&Number(floor.value)!==branch.start){
+          floor.value=String(branch.start);
+          floor.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+        if(Number(select()?.value||1)!==branch.start||ids().join()!==wanted.join())throw Error('组队或起点未生效，请手动核对。');
+        return '已选好 '+branch.theme+' 队伍，从 '+branch.start+' 层出发。请核对后手动派遣。';
+      }finally{
+        if(owner===who()&&modal.matches('.open')&&modal.querySelector('.ug-leg')){
+          if(tab)switchTab(tab);
+          query(old);
+        }
+      }
+    }
+    function dailyPanel(data){
+      const d=data.daily,running=data.progress!=null,only=(d?.goal||goal)==='supreme',stale=data.dailyStale;
+      const card=foldSection(stale?'上次排程':'今日排程',d?'已排 '+d.n+' 趟 · '+d.events.length+' 步':'全仓库配队 · 最多 10 趟','day-route',true);
+      card.classList.add('day-panel');
+      const tools=create('div',null,'day-tools'),label=create('label',null,'pcp-day-switch');
+      const box=create('input'),run=create('button',data.dailyRunning?'正在规划…':d?'重新规划':'规划今日','primary');
+      box.id='mine-supreme-only';box.type='checkbox';box.checked=goal==='supreme';box.disabled=running;box.setAttribute('role','switch');
+      label.append(box,create('span','至尊优先'));
+      run.type='button';run.id='mine-day-plan';run.disabled=running||(!data.left&&!data.active.length);
+      run.onclick=()=>{run.disabled=true;void perform('daily')};
+      tools.append(label,run);card.append(tools);filters(card,running,box);verificationControls(card,running);
+      const note=(s,cls='day-note')=>card.append(create('div',s,cls));
+      if(data.cloud)note('联网派遣可能使用服务器随机值。可达楼层和掉落为本地估算，出发后请看在途记录。');
+      note(data.loanCount?'已纳入 '+data.loanCount+' 只好友宝可梦，每队最多借 1 只。好友加成只影响金币、道具和碎片，排程按基础收益计算。':
+        data.friendsLoaded?'暂无符合条件的好友宝可梦。':'好友列表尚未载入。想借用时，请先打开游戏好友页，再点规划。');
+      note('不限收回时间 · 在游戏日重置前出发，次日收回也算今天的次数。');
+      const comparisons=data.active.filter(a=>a.note);
+      if(comparisons.length){
+        const review=create('div',null,'pcp-day-review');
+        review.append(create('b','派遣核对'));
+        for(const a of comparisons){
+          const diff=a.depth-a.note.planned;
+          review.append(create('div',(a.bay+1)+' 号栏 · '+a.theme+' · 计划 '+a.note.planned+' 层 → 出发记录 '+a.depth+' 层'+(diff?'（'+(diff>0?'+':'')+diff+'）':'（一致）')));
+          if(a.note.why)review.append(create('div',a.note.why,'day-warn'));
+        }
+        card.append(review);
+      }
+      if(stale){
+        card.classList.add('pcp-schedule-stale');
+        note('状态或设置已变，下面是上次排程。请点「重新规划」应用新设置。','day-warn');
+      }
+      if(!d){
+        if(only)note('优先试算透视范围内 300 层及以上的至尊，再比较全天收益。当前模拟到 '+scanDepth+' 层。');
+        note(data.dailyRunning?'正在隔离副本中计算各矿道的队伍与起点。': 
+          !data.left?'今日派遣次数已用完。':(goal==='pick'?'优先 '+goalName(quality,type)+'。':only?(verify==='off'?tierHint:proofHint):'按晶洞和糖果总数选队。')+'仅点击按钮时规划。');
+        return card;
+      }
+      if(d.proof)card.append(proofPanel(d.proof,stale));
+      if(d.goal==='pick')note(goalName(d.quality,d.type)+' · 按新派遣均值估计命中 '+tick(d.desired)+' 个，属性按开洞序列推算。');
+      const sends=d.events.filter(e=>!e.back);
+      const lastGem=sends.findLastIndex(e=>sumLoot(e.loot,0)>0);
+      if(d.n){
+        card.append(dayTiming(d,stale));
+        if(only)note(d.proof&&!d.proof.error?proofHint:tierHint);
+        if(lastGem+1<sends.length)note('第 '+sends[lastGem+1].index+' 趟起预计都没有晶洞。只收晶洞可省下 '+(sends.length-lastGem-1)+' 次派遣，已出发的队伍仍需收回。','day-warn');
+        if(lastGem>0&&sends.slice(0,lastGem).some(e=>!sumLoot(e.loot,0)))note('中途有预计无晶洞的趟次。跳过会改变后续掉落顺序，请重新规划。','day-warn');
+      }
+      if(d.n&&d.skipped?.length)note('本次留空　'+d.skipped.join('、')+'。无需派遣这几栏。');
+      if(d.reason)note(d.reason,'day-warn');
+      for(const c of d.deepChecks||[]){
+        const title='第 '+c.index+' 趟 · '+c.floor+' 层至尊';
+        if(!c.hits){
+          const warn=create('div',null,'day-warn mine-deep-warn');
+          warn.append(create('span',title+' · 试算 '+c.trials+' 组，单趟最高到 '+c.max+' 层'+(c.peak?'（'+c.peak.theme+'，从 '+c.peak.start+' 层出发）':'')+'。暂未找到能拿到这颗的队伍。'));
+          if(c.peak?.team?.length)warn.append(teamIcons(c.peak.team,{compact:true}));
+          card.append(warn);
+        }
+        else if(!c.matched){
+          const hint=create('div',title+' · 单趟有 '+c.hits+' 种矿道能拿到，当前排程未排入。','day-warn');
+          card.append(hint);
+        }
+        else if(c.matched<c.branches)note(title+' · '+c.branches+' 种可能矿道中有 '+c.matched+' 种能拿到，抽到矿道后请重新规划。','day-warn');
+        else note(title+' · 已排入，单趟模拟有 '+c.hits+' 种矿道能拿到。','day-gain');
+        if(c.routes?.length){
+          const box=create('details',null,'day-totals');
+          box.dataset.key='drop:'+c.index+':'+c.floor;
+          box.append(create('summary','单趟达标队伍 · '+c.routes.length+' 种矿道'));
+          box.append(create('div','仅供比较，队员可能被其他趟占用。实际矿道抽出后再核对。','day-meta'));
+          for(const r of c.routes)box.append(create('div',r.theme+' · '+r.start+' 层起 → '+r.depth+' 层','day-meta'),teamIcons(r.team,{compact:true}));
+          card.append(box);
+        }
+      }
+      if(!d.mega&&only)note('当前尚未开放至尊晶洞。','day-warn');
+      const top=create('div',null,'day-stats');
+      const stats=only?[['预计至尊',d.loot[4]],['预计传说',d.loot[3]],d.until?['预计糖果',sumLoot(d.loot,5)]:['透视至尊',d.possibleSup]]:
+        [['至尊',d.loot[4]],['传说',d.loot[3]],['晶洞总数',sumLoot(d.loot,0)],['糖果总数',sumLoot(d.loot,5)]];
+      if(only)top.classList.add('pcp-day-supreme');
+      for(const [title,value] of stats){
+        const cell=create('div');const gr=only?(title==='预计糖果'?-1:title==='预计传说'?3:4):tiers.indexOf(title);cell.append(create('strong',tick(value),gr<0?'':'hub-g'+gr),create('span',title,gr<0?'':'hub-g'+gr));top.append(cell);
+      }
+      if(d.n){
+        card.append(top);
+        note('预计有晶洞 '+tick(d.productive)+' / '+d.n+' 趟 · 碎片估值约 '+count(Math.round(d.shardEq)),'day-gain');
+        const bonus=create('details',null,'day-totals');
+        bonus.append(create('summary','预计晶洞 '+tick(sumLoot(d.loot,0))+' 个 · 糖果 '+tick(sumLoot(d.loot,5))+' 颗'),
+          ...[4,3,2,1,0].map(i=>create('div',tiers[i]+' '+tick(d.loot[i])+' · 已知 '+tick(d.knownLoot[i])+' · 待抽均值 '+tick(d.loot[i]-d.knownLoot[i]),'day-loot hub-g'+i)),
+          create('div','预计直掉 '+count(d.shards)+' 碎片 · 晶洞估值约 '+count(Math.round(d.gemValue))+' 碎片','day-loot'),
+          create('div','沿用传说精英的五折估值，含开洞升阶概率。只有直掉碎片计入实际所得。待抽矿道按概率取均值。','day-meta'),
+          create('div','其他物品约 '+tick(d.other||0)+' 件','day-loot'),
+          create('div','神奇 '+tick(d.loot[9])+' · 特大 '+tick(d.loot[8])+' · XL '+tick(d.loot[7])+' · M '+tick(d.loot[6])+' · S '+tick(d.loot[5]),'day-loot'));
+        card.append(bonus);
+        if(only&&!d.until)note('透视假定每趟从最佳起点都能到 '+d.scanDepth+' 层。排程验证使用模拟可达层数。');
+        note(d.pool+' 只参选 · 核对 '+d.samples+' 组 · 已知 '+d.known+' 趟 / 待抽 '+(d.n-d.known)+' 趟。'+
+          (d.cloud?'服务器可能参与抽取，以下为本地模拟。':'按抽取时的在场主题排重。'));
+      }
+      if(d.events.length){
+        const order=create('details',null,'day-totals');
+        order.append(create('summary','查看完整操作顺序 · '+d.events.length+' 步'));
+        const strip=create('div',null,'day-sequence');
+        for(const e of d.events){
+          const entry=create('span',(e.back?'收回':'派')+(e.bay+1)+'号'+(e.active||e.known?'':'*'),e.back?'is-back':'');
+          entry.title=dayClock(e,d,stale)+' · '+e.theme;strip.append(entry);
+        }
+        order.append(strip,create('div','* 表示矿道待抽取。只执行实际矿道对应的一行，归来后再收回。','day-note'));
+        card.append(order);
+        const list=create('ol',null,'day-list');
+        let firstUnknown=true;
+        for(const [idx,e] of d.events.entries()){
+          const line=create('li',null,'day-step'+(e.back?' is-back':'')+(!e.known&&!e.active?' is-est':''));
+          const h=create('div',null,'day-head');
+          h.append(create('strong',(idx===0&&!stale?'下一步 · ':'')+(e.back?'收回':'派遣')+' '+(e.bay+1)+' 号栏'),
+            create('span',e.active?'已出发':('第 '+e.index+' 趟')+(e.known?'':' · 待抽')),
+            create('time',dayClock(e,d,stale)));
+          if(!e.back&&e.branches?.length){
+            const actions=create('div',null,'day-actions'),button=create('button','一键组队','day-assemble');
+            button.type='button';button.disabled=running;
+            button.title='在游戏派遣页选择队员和起点，确认派遣由你完成';
+            const msg=create('div',null,'day-meta');
+            msg.setAttribute('role','status');
+            button.onclick=async()=>{
+              if(assembling)return;
+              button.disabled=assembling=true;
+              try{msg.textContent=await pickTeam(e,d)}
+              catch(err){msg.textContent=err.message||'选队失败，请检查游戏窗口。'}
+              finally{button.disabled=assembling=false}
+            };
+            actions.append(h.querySelector('time'),button);
+            h.append(actions,msg);
+          }
+          line.append(h);
+          if(!e.back&&e.offset!==e.index)line.append(create('div','未来第 '+e.offset+' 趟 · 对应透视今日第 '+e.index+' 趟','day-meta'));
+          if(!e.back&&!sumLoot(e.loot,0))line.append(create('div',sends.indexOf(e)>lastGem?
+            '可选 · 从这趟起只剩其他物品，只收晶洞可停止派遣。':'推进趟次 · 后面还有晶洞，跳过这趟会改变掉落顺序。','day-warn'));
+          if(!e.back&&e.known)line.append(branchRow(e.branches[0],e.index<data.perDay));
+          if(!e.back&&!e.known){
+            const choices=create('details',null,'pcp-day-branches'),key=d.day+'|'+e.run+'|'+e.bay;
+            choices.open=branchState.has(key)?branchState.get(key):firstUnknown;
+            firstUnknown=false;
+            choices.ontoggle=()=>{if(choices.isConnected)branchState.set(key,choices.open)};
+            const best=e.loot.slice(0,5).findLastIndex(n=>n>0);
+            const hit=e.branches.filter(b=>b.loot?.[best]).length;
+            const n=e.branches.length;
+            const title='按抽到的矿道选队 · '+n+' 种可能 · '+(hit?hit+' 种预计有'+tiers[best]:'本趟预计无晶洞');
+            choices.append(create('summary',title));
+            choices.append(create('div',e.conditional?'仅列符合筛选的矿道。如抽到已排除的矿道，请手动重算。':'只选实际抽到的那一队。已离场的主题可能在后续抽取中再次出现。','day-note'));
+            for(const b of e.branches)choices.append(branchRow(b,false));
+            line.append(choices);
+          }
+          if(!e.back&&only&&e.bestSup>0&&e.branches.every(b=>(b.loot?.[4]||0)<e.bestSup))line.append(create('div','透视上限 '+e.bestSup+' 个至尊，当前排程最多拿到 '+Math.max(...e.branches.map(b=>b.loot?.[4]||0))+' 个。','day-warn'));
+          if(!e.back&&e.bestSup>=2&&e.branches.every(b=>b.target?.length<2))line.append(create('div','透视双至尊起点为 '+e.goalStart+' 层，需挖到 '+e.goalFloors[1]+' 层。','day-meta'));
+          if(e.active){
+            const actWrap=create('div',null,'mine-active-step');
+            actWrap.append(create('div',e.theme+' · 出发记录 '+e.depth+' 层','day-meta'),teamIcons(e.team,{compact:true}));
+            line.append(actWrap,valuesBox(e.loot,true));
+          }
+          list.append(line);
+        }
+        card.append(list);
+        note('时间按正常归来估算。相同时刻按列表从上到下操作，矿道变化后可手动重新规划。');
+      }
+      return card;
+    }
+    let request=0,reading=false,stamp='',selectedDay='',scanDepth=450,scanTrips=10,settingsReady=false;
+    let lastData=null;
+
+    const expandedXray=new Set();
+
+
+    let startedAt=null,clock=null;
+    function showTime(element,milliseconds){
+      const seconds=Math.floor(Math.max(0,milliseconds)/1000);
+      const pad=n=>String(n).padStart(2,'0');
+      const hours=Math.floor(seconds/3600);
+      const minutes=pad(Math.floor(seconds/60)%60);
+      const label=(hours?hours+':':'')+minutes+':'+pad(seconds%60);
+      if(element.textContent!==label)element.textContent=label;
+      element.dateTime='PT'+seconds+'S';
+    }
+    function showElapsed(){
+      if(!module.hidden&&startedAt!==null)showTime(elapsed,Date.now()-startedAt);
+    }
+    function setClock(at){
+      startedAt=Number.isFinite(at)?at:null;
+      if(startedAt===null){
+        if(clock!==null)clearInterval(clock);
+        clock=null;
+      }else{
+        if(clock===null)clock=setInterval(showElapsed,1000);
+        showElapsed();
+      }
+    }
+
+    const validScanDepth=v=>Number.isInteger(v)?Math.max(0,Math.min(1000,v)):450;
+    const validScanTrips=v=>Number.isInteger(v)&&v>=5&&v<=50?v:10;
+
+    function loadTrainer(){
+      trainer=who();request++;stamp='';reading=false;lastData=null;selectedDay='';detailState.clear();
+      foldStates.clear();expandedXray.clear();setClock(null);
+      results.replaceChildren();status.textContent='';settingsReady=false;
+      const owner=trainer;
+      scanTrips=10;verify='off';scanDepth=450;quality=4;type='';goal='supreme';
+      return prefs.get(['gemQuality','gemType','mineScanDepth',scanDepthKey,scanTripsKey,foldKey,'mineSupremeOnly']).then(data=>{
+      if(owner!==trainer)return;
+
+      if(data.mineSupremeOnly===false){
+        quality=[-1,0,1,2,3,4].includes(data.gemQuality)?data.gemQuality:-1;
+        type=String(data.gemType||'').split(',').filter(k=>Object.hasOwn(elementNames,k)).join(',');
+        goal=quality<0&&!type?'balanced':'pick';
+      }
+      branchState.clear();
+      // Upgrade the old ceiling once. Subsequent explicit choices, including 400, win.
+      scanDepth=validScanDepth(data[scanDepthKey]??(Number(data.mineScanDepth)===400?450:data.mineScanDepth));
+      scanTrips=validScanTrips(data[scanTripsKey]);
+
+      if(data[foldKey]&&typeof data[foldKey]==='object'){
+        for(const [k,v] of Object.entries(data[foldKey]))foldStates.set(k,Boolean(v));
+      }
+    }).catch(()=>{}).finally(()=>{
+      if(owner!==trainer)return;settingsReady=true;
+
+
+      });
+    }
+    const detailState=new Map();
+    let settings=loadTrainer();
+    const accept=create('button','采用当前最优','primary');
+    accept.id='mine-accept';accept.hidden=true;accept.type='button';
+    accept.onclick=()=>{accept.disabled=true;void perform('finish')};
+    stopButton.before(accept);
+    const scroll=module.querySelector('.pg-scroll');
+    let touching=false,lastMotion=0;
+    scroll.addEventListener('scroll',()=>lastMotion=performance.now(),{passive:true});
+    scroll.addEventListener('touchstart',()=>touching=true,{passive:true});
+    for(const ev of ['touchend','touchcancel'])scroll.addEventListener(ev,()=>{touching=false;lastMotion=performance.now()},{passive:true});
+    // Keep the same row under the reader's finger when a trip changes above it.
+    function bookmark(){
+      const top=scroll.getBoundingClientRect().top;
+      if(scroll.scrollTop<=1)return;
+      for(const selector of ['.mine-xray-item','.day-step','.mine-ov-row','#mine-results > *']){
+        const list=scroll.querySelectorAll(selector);
+        for(let i=0;i<list.length;i++){
+          const box=list[i].getBoundingClientRect();
+          if(box.height&&box.bottom>top&&box.top<top+scroll.clientHeight)
+            return {selector,i,y:box.top-top};
+        }
+      }
+    }
+    function render(data,passive=false){
+      const mark=passive?bookmark():null;
+      accept.hidden=!data?.ready;accept.disabled=!data?.ready;
+      if(!data?.progressOnly)lastData=data;
+      if(data?.error||!data){
+        status.textContent=data?.error||'还没连接到游戏页。';
+        stopButton.hidden=progressRow.hidden=true;
+        setClock(null);
+        completedTime.hidden=true;
+        results.replaceChildren();
+        return;
+      }
+      const running=data.progress!=null;
+      const runModeNote=running?(data.workers>1?data.workers+' 核并行精准计算中…':'精准计算中…'):'';
+      status.textContent=[
+        data.dailyRunning?(data.dailyStage||"准备十趟规划")+"…":runModeNote,data.notice].filter(Boolean).join(' ');
+      stopButton.hidden=progressRow.hidden=!running;
+      setClock(running?data.startedAt:null);
+      completedTime.hidden=running||!Number.isFinite(data.elapsedMs);
+      if(!completedTime.hidden)showTime(finished,data.elapsedMs);
+      if(running){
+        progress.value=data.progress;
+        percent.textContent=data.progress+'%';
+      }
+      if(data.progressOnly)return;
+      const prevScroll=module.querySelector('.pg-scroll').scrollTop;
+
+
+      const overview=create('section',null,'casino-block mine-overview-compact');
+      const ovHead=create('div',null,'mine-ov-head');
+      ovHead.append(create('h3','今日探险 · 剩 '+data.left+'／'+data.perDay+' 次'),create('span','本期纪录 '+data.best+' 层','mine-ov-best'));
+      overview.append(ovHead);
+      const starts=data.starts||[1];
+      overview.append(create('div','历史最深 '+(data.deepest??data.best)+' 层 · '+(starts.length>1?'可从 '+starts.join(' / ')+' 层出发':'目前仅可从第 1 层出发'),'hub-caption'));
+      for(const bay of data.bays){
+        const parts=[bay.status];
+        if(bay.floor!=null)parts.push('第 '+bay.floor+'／'+bay.endFloor+' 层');
+        if(bay.mins!=null)parts.push('剩 '+bay.mins+' 分钟');
+        if(bay.next)parts.push('下一条 '+bay.next);
+        const line=create('div',null,'mine-ov-row');
+        line.append(create('strong','栏位 '+(bay.bay+1)+' · '+bay.theme),create('span',parts.join(' · ')));
+        overview.append(line);
+      }
+
+      const away=foldSection('探险结果',data.active.length?data.active.length+' 队进行/待领':'无','mine-away-fold',true);
+      away.id='mine-active-results';
+      if(data.active.length)away.append(create('small','按预计归来先后，先开背包库存。# 为各品质累计开启序号，↑ 表示开出更高品质宝石。提前收回、改变开启顺序或宝石池会影响对应结果。','hub-caption'));
+      for(const entry of data.active){
+        const card=row('栏位 '+(entry.bay+1)+' · '+entry.theme,
+          (entry.back?'归来可领':'已到')+' '+entry.current+'／'+entry.depth+' 层');
+        card.append(teamIcons(entry.team));
+        if(entry.types?.length){card.append(create('p','本趟全部晶洞 · 预计开出顺序'),gemList(entry.types))}
+        if(entry.valuable.length)card.append(chips(entry.valuable.map(v=>({label:v.floor+' 层 · '+tiers[v.tier]+'级奖励',tier:v.tier}))));
+        if(entry.note)card.append(create('p','原计划 '+entry.note.planned+' 层 · 出发记录 '+entry.depth+' 层'+(entry.note.why?' · '+entry.note.why:''),'day-note'));
+        const rewards=loot(entry.loot);
+        card.append(create('div',shardText(entry.loot),'day-meta'));
+        card.append(create('p',entry.back?'本次奖励':'剩余楼层已定奖励'),
+          rewards.length?chips(rewards):create('span','没有记录到奖励'));
+        away.append(card);
+      }
+      if(!data.active.length)away.append(create('p','当前没有在外或待领取的探险。'));
+      const fossils=foldSection('化石异色预测',data.fossils?('已复活 '+data.fossils.n+' 次'):'');
+      if(data.fossils){
+        fossils.append(create('p','已复活 '+data.fossils.n+' 次 · 已出发队伍运回的化石 '+data.fossils.out+' 个'));
+        for(const group of data.fossils.groups){
+          fossils.append(row('再复活 '+group.k+' 个遇到异色',
+            group.regs.join('、')+' · 单次概率 '+count(group.rate*100)+'%'+(group.k<=data.fossils.out?' · 已出发队伍可能带回':'')));
+        }
+      }else fossils.append(create('p','当前没有可确认的化石异色结果。'));
+      const days=data.log.days, index=days.indexOf(data.log.day);
+      const history=foldSection('挖矿记录',days.length?days.length+' 天记录':'暂无');
+      if(index>=0){
+        const page=create('div',null,'mine-pages'),older=create('button','上一游戏日'),newer=create('button','下一游戏日');
+        older.type=newer.type='button';older.disabled=index>=days.length-1;newer.disabled=index===0;
+        older.onclick=()=>{selectedDay=days[index+1];void perform('status');};
+        newer.onclick=()=>{selectedDay=days[index-1];void perform('status');};
+        page.append(older,create('span',data.log.day),newer);history.append(page);
+        for(const run of data.log.runs){
+          const time=run.at?new Date(run.at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'';
+          const card=row(run.theme+' · '+run.depth+' 层',[run.from+' 层起步',time].filter(Boolean).join(' · '));
+          card.append(teamIcons(run.team,{compact:true}),chips(geodes(run.geodes)));
+          history.append(card);
+        }
+      }else history.append(create('p','还没有可以显示的记录。'));
+      let xraySec=null;
+      if(data.xray?.trips?.length){
+        xraySec=foldSection('晶洞透视（未来 '+data.xray.trips.length+' 趟）','','mine-xray-fold',true);
+        const sumEl=xraySec.querySelector('summary');
+        const controls=create('div',null,'mine-xray-controls');
+
+        const tripWrap=stepper('mine-xray-trips','透视趟数',scanTrips,5,50,running,n=>{
+          scanTrips=n;void prefs.set({[scanTripsKey]:n}).catch(()=>{});
+        });
+        const depthWrap=stepper('mine-xray-depth','模拟层数',scanDepth,0,1000,running,n=>{
+          scanDepth=n;void prefs.set({[scanDepthKey]:n}).catch(()=>{});
+        });
+        const more=create('button','其他物品','hub-other');more.type='button';more.id='mine-xray-other';more.setAttribute('aria-pressed',String(other));more.onclick=e=>{e.stopPropagation();e.preventDefault();other=!other;render(lastData)};if(sumEl)sumEl.append(more);
+        controls.append(tripWrap,depthWrap);
+        xraySec.append(controls,create('div','从下一趟起按每天用完次数估算，透视趟数不影响今日排程。假设每趟挖到所选层数，开洞顺序先计库存和在途。','hub-caption'));
+        if(data.cloud)xraySec.append(create('div','联网派遣时，晶洞的层数、数量和品质可能与透视不同。','hub-caption'));
+        const list=create('div',null,'mine-xray-list');
+        for(const t of data.xray.trips){
+          const isOpen=expandedXray.has(t.runN);
+          const itemWrap=create('div',null,'mine-xray-item');
+          const rowEl=create('button',null,'mine-xray-row is-clickable'+(t.supreme>0?' has-supreme':'')+(t.isToday?'':' is-nextday')+(isOpen?' is-open':''));
+          rowEl.type='button';rowEl.setAttribute('aria-expanded',String(isOpen));rowEl.title='点击展开/收起该趟全部起步层明细';
+          const leftEl=create('span',null,'mine-xray-idx');
+          leftEl.append(
+            create('span',isOpen?'▾':'▸','mine-xray-caret'),
+            create('b','第 '+t.dayIndex+' 趟'),
+            create('small',t.isToday?'今日':t.dayOffset===1?'次日':'+'+t.dayOffset+'天','mine-xray-day')
+          );
+          const midEl=create('span',t.bestStart+'层起','mine-xray-start');
+          const rightEl=create('span',null,'mine-xray-loot');
+          if(other)rightEl.append(valuesBox(t.goods));
+          else{
+            const viewed=quality<0?4:quality,items=t.types.filter(g=>g.t===viewed);
+            const selectedTypes=type?type.split(','):[];
+            const summary=create('span',null,'mine-xray-icons');
+            summary.append(geodeGrade(viewed,'×'+items.length));
+            if(items.length){
+              const strip=create('span',null,'mine-gem-strip');
+              items.forEach(g=>strip.append(gemBadge(g,viewed,selectedTypes.includes(g.type)&&(quality<0||quality===viewed))));
+              summary.append(strip);
+            }
+            if(viewed===4&&t.supremeFloors.length){
+              summary.append(create('span','F'+t.supremeFloors.join('/F'),'mine-xray-floors'));
+            }
+            rightEl.append(summary);
+          }
+          rowEl.append(leftEl,midEl,rightEl);
+          rowEl.onclick=()=>{
+            if(expandedXray.has(t.runN))expandedXray.delete(t.runN);
+            else expandedXray.add(t.runN);
+            stamp='';
+            if(lastData)render(lastData);results.querySelectorAll('.mine-xray-row')[t.offset]?.focus({preventScroll:true});
+          };
+          itemWrap.append(rowEl);
+          if(isOpen&&Array.isArray(t.byStart)&&t.byStart.length){
+            const detail=create('div',null,'mine-xray-detail');
+            detail.append(create('div','从下一趟起算第 '+(t.offset+1)+' 趟','day-meta'));
+            for(const opt of t.byStart){
+              const cell=create('div',null,'mine-xray-cell'+(opt.start===t.bestStart?' is-best':'')+(opt.supreme>0?' has-supreme':''));
+              cell.append(create('b',opt.start+'层起'));
+              const val=create('span',null,'mine-xray-cell-val');
+              val.append(valuesBox(opt.goods),gemList(opt.types),create('span',shardText(opt),'day-meta'));if(opt.supremeFloors.length)val.append(geodeGrade(4,'F'+opt.supremeFloors.join('/F')));
+              cell.append(val);
+              detail.append(cell);
+            }
+            itemWrap.append(detail);
+          }
+          list.append(itemWrap);
+        }
+        xraySec.append(list);
+      }
+
+      const detailKey=el=>el.dataset.key||el.querySelector('summary')?.textContent.split(/[·（#\d]/)[0].trim();
+      for(const el of results.querySelectorAll('details.day-totals'))detailState.set(detailKey(el),el.open);
+      results.replaceChildren(...[dailyPanel(data),overview,xraySec,away,fossils,history].filter(Boolean));
+      for(const el of results.querySelectorAll('details.day-totals'))el.open=!!detailState.get(detailKey(el));
+
+      // Collapse help before measuring. The global observer would otherwise
+      // resize everything above the viewport one microtask later.
+      module.closest('#pcp-panel')?.pcpFoldNotes?.(results);
+      const target=mark&&scroll.querySelectorAll(mark.selector)[mark.i];
+      scroll.scrollTop=target&&target.getClientRects().length?
+        scroll.scrollTop+target.getBoundingClientRect().top-scroll.getBoundingClientRect().top-mark.y:prevScroll;
+    }
+    async function perform(op,options={}){
+      if(trainer!==who()){settings=loadTrainer();op='status'}
+      if(!settingsReady)await settings;
+      const account=trainer;
+
+      if(module.hidden||op==='status'&&(touching||performance.now()-lastMotion<230&&stamp&&options.passive||assembling||reading||[...results.querySelectorAll('.mint-step')].some(el=>el.isHeld?.())||document.activeElement?.closest('.mint-step')))return;
+      const ticket=++request;
+      reading=true;
+      let response;
+      const force=op!=='status'||!lastData||!stamp;
+      try{response=await send('mega-mine-'+(op==='filter'?'status':op),{goal,day:selectedDay,quality,type,scanDepth,scanTrips,verify,force,...options});}
+      finally{if(ticket===request)reading=false;}
+      if(ticket!==request||module.hidden||account!==who())return;
+      if(response?.unchanged)return;
+      stamp=response?.error?'':'ok';
+      if(options.passive&&!response?.progressOnly&&(touching||performance.now()-lastMotion<230)){stamp='';return}
+      render(response,!!options.passive);
+    }
+    stopButton.onclick=()=>void perform('stop');
+    return {refresh:()=>perform('status',{passive:true})};
+  }
+  return setup(send);
+}
+globalThis.PCPMine={mount,dailyBoss:mode=>send('mega-mine-dailyBoss',{mode}),trade:payload=>send('mega-mine-trade',payload),friends:payload=>send('mega-mine-friends',payload||{}),cloudState:()=>send('mega-mine-cloudState',{}),monNames:ids=>send('mega-mine-monNames',{ids}),towerEggs:()=>send('mega-mine-towerEggs',{}),spriteMeta:()=>send('mega-mine-spriteMeta',{}),html:"<div id=\"pcp-mine\" class=\"pcp-body pcp-growth\" hidden>\n  <div class=\"pg-scroll\">\n    <div class=\"mine-tools\">\n      <button id=\"mine-stop\" type=\"button\" hidden>停止计算</button>\n      <span id=\"mine-completed-time\" class=\"mine-timer\" hidden>已用时 <time id=\"mine-finished\">00:00</time></span>\n    </div>\n    <div id=\"mine-progress-row\" class=\"mine-progress-row\" hidden>\n      <progress id=\"mine-progress\" max=\"100\" aria-label=\"配队模拟进度\"></progress>\n      <span id=\"mine-percent\" aria-hidden=\"true\"></span>\n      <span class=\"mine-timer\">用时 <time id=\"mine-elapsed\">00:00</time></span>\n    </div>\n<p id=\"mine-status\" role=\"status\"></p>\n    <div id=\"mine-results\"></div>\n  </div>\n</div>"};
+})();
