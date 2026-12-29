@@ -183,12 +183,13 @@
       const choices=data.mons.filter(m=>m!==carry&&!(m.rank===5&&m.level===100));
       const initial=team.filter(m=>choices.includes(m)).slice(0,5);
       const entries=choices.map((m,i)=>opt(i,m.name+(m.shiny?' ★':'')+' · '+m.rank+'阶 Lv.'+m.level+' · #'+(i+1))).join('');
+      const tile=globalThis.PCPTiles;
       const keys=data.candies.map(c=>names[c.key]||c.key);
-      const list=counts=>counts.map((n,i)=>n?esc(keys[i])+'×'+fmt(n):'').filter(Boolean).join('、')||'无';
+      const list=counts=>counts.map((n,i)=>n?tile.item(data.candies[i].key,keys[i])+'×'+fmt(n):'').filter(Boolean).join('、')||'无';
       const routes=data.routes.slice().sort((a,b)=>Number(!!aliases[b.ch])-Number(!!aliases[a.ch]));
       host.innerHTML='<div class="pg-line"><select id="sq-mode" aria-label="进阶方式">'+
         opt('multi','一带五 · 循环刷糖')+opt('single','单只 · 精细用糖规划')+'</select></div>'+
-        '<div id="sq-body"><div class="pg-note">'+(carry?'带队 · 5 阶异色焰白酋雷姆 Lv.'+carry.level+
+        '<div id="sq-body"><div class="pg-note">'+(carry?tile.mon(carry.id,true)+'带队 · 5 阶异色焰白酋雷姆 Lv.'+carry.level+
         (team[0]===carry?'（当前首位）':'（按首位带队试算）'):'未识别到 5 阶异色焰白酋雷姆。按带队者能全胜试算。')+
         ' 选择实际同行的 1–5 只，按存档进度起算。</div>'+
         '<div id="sq-slots">'+Array.from({length:5},(_,i)=>'<label>队员 '+(i+1)+'<select aria-label="队员 '+(i+1)+'">'+
@@ -209,6 +210,11 @@
       const slots=[...$('slots').querySelectorAll('select')];
       initial.forEach((m,i)=>slots[i].value=choices.indexOf(m));
       function buddies(first=false){
+        slots.forEach(slot=>{
+          const m=choices[slot.value];
+          slot.parentNode.querySelector('.mc-inline')?.remove();
+          if(m)slot.insertAdjacentHTML('beforebegin',tile.mon(m.id,!!m.shiny));
+        });
         const prev=$('buddy').value;
         $('buddy').innerHTML=opt('','无 / 带队者')+slots.map((s,i)=>s.value===''?'':opt(s.value,(i+1)+' · '+choices[s.value].name)).join('');
         const pick=first?String(choices.findIndex(m=>m.buddy)):prev;
@@ -236,10 +242,10 @@
             '<table><thead><tr><th>章节</th><th>秒/轮</th><th>金币/轮</th><th>金币/时</th><th>胜/败</th></tr></thead><tbody>'+
             routes.map(r=>{
               const t=pace.times[r.ch];
-              if(!t?.base)return '<tr><td>'+esc(label(r))+'</td><td colspan="4">未通关或无数据</td></tr>';
+              if(!t?.base)return '<tr><td'+tile.scene(r.ch)+'>'+esc(label(r))+'</td><td colspan="4">未通关或无数据</td></tr>';
               const interval=Math.max(1,Math.ceil((data.cooldown-t.extra)/t.base));
               const time=t.base+t.extra/interval, amount=t.coins+t.townMoney/interval;
-              return '<tr><td>'+esc(label(r))+'</td><td>'+time.toFixed(1)+'</td><td>'+fmt(Math.round(amount))+
+              return '<tr><td'+tile.scene(r.ch)+'>'+esc(label(r))+'</td><td>'+time.toFixed(1)+'</td><td>'+fmt(Math.round(amount))+
                 '</td><td>'+fmt(Math.round(amount*3600/time))+'</td><td>'+t.samples+'/'+t.losses+'</td></tr>';
             }).join('')+'</tbody></table>';
         }catch(e){
@@ -290,23 +296,23 @@
               '<p>预计买入 '+esc(names[bought.key]||bought.key)+'糖×'+fmt(r.purchased)+'，折合 '+fmt(r.purchased*bought.xp)+' XP。花费 '+fmt(r.spent)+'，余 '+fmt(r.gross-r.spent)+' 金币。</p>':'';
             const laps=x=>x.complete?fmt(x.lap):'超过 10 万';
             $('out').innerHTML=(members.some(m=>m.cap<100)?'<div class="pg-warn">有队员尚未解锁 100 级，按解除上限后估算。</div>':'')+
-              '<div class="pg-pick"><b>'+esc(label(r))+'</b><strong>'+laps(r)+' 轮</strong><span>'+
+              '<div class="pg-pick"><b'+tile.scene(r.ch)+'>'+esc(label(r))+'</b><strong>'+laps(r)+' 轮</strong><span>'+
               (r.complete?'约 '+(r.elapsed/3600).toFixed(1)+' 小时 · ':'')+'平均 '+r.seconds.toFixed(1)+' 秒/轮'+(r.towns?' · 每 '+r.cooldown+' 轮计一次城镇机会':'')+'</span></div>'+
               '<p>'+currency+'</p>'+purchase+
               '<div class="pg-note">章节试跑共 '+r.samples+' 次通关，'+r.losses+' 次失败。失败只计耗时。未计临时增益、其他开销和升阶时间。</div>'+
               '<p>本段预计掉落 '+list(r.earned)+'。已与背包合并，全队共享。</p>'+
               '<table><thead><tr><th>队员</th><th>每只 XP</th><th>完成轮次</th><th>分配用糖</th></tr></thead><tbody>'+
-              r.units.map(u=>'<tr><th>'+esc(u.m.name)+(u.m.shiny?' ★':'')+(u.goals?' · 伙伴':'')+'<small>'+u.m.rank+'阶 Lv.'+u.m.level+'</small></th><td>'+fmt(u.hit)+
-                '</td><td>'+fmt(u.done??'未完成')+'</td><td>'+list(u.used)+'<small>神奇×'+u.rare+'</small></td></tr>').join('')+
+              r.units.map(u=>'<tr><th>'+tile.mon(u.m.id,!!u.m.shiny)+esc(u.m.name)+(u.m.shiny?' ★':'')+(u.goals?' · 伙伴':'')+'<small>'+u.m.rank+'阶 Lv.'+u.m.level+'</small></th><td>'+fmt(u.hit)+
+                '</td><td>'+fmt(u.done??'未完成')+'</td><td>'+list(u.used)+'<small>'+tile.item('rare-candy','神奇')+'×'+u.rare+'</small></td></tr>').join('')+
               '</tbody></table><h3>各阶对战与用糖时机</h3>'+
-              r.units.map((u,i)=>'<details class="hub-fold" '+(!i?'open':'')+'><summary>'+esc(u.m.name)+' · '+u.history.length+' 个阶段</summary>'+
+              r.units.map((u,i)=>'<details class="hub-fold" '+(!i?'open':'')+'><summary>'+tile.mon(u.m.id,!!u.m.shiny)+esc(u.m.name)+' · '+u.history.length+' 个阶段</summary>'+
                 u.history.map(h=>{
                   const ev=h.events,round=n=>n?'第 '+n+' 轮':'出发前';
                   const usage=ev?round(ev.first)+(ev.first!==ev.last?' 至 '+round(ev.last):'')+'（Lv.'+ev.from+(ev.level!==ev.from?'–'+ev.level:'')+'）分配 '+list(ev.used):'本阶不使用';
-                  return '<article class="hub-route"><strong>'+h.rank+' 阶　Lv.'+h.start+' → 100</strong><p><b>对战</b> '+(h.at===h.begin?'无需额外刷取':'第 '+(h.begin+1)+'–'+h.at+' 轮，期间按掉落用糖')+'</p><p><b>固定经验糖</b> '+usage+'</p><p><b>神奇糖果</b> '+(h.rare?round(h.at)+'，从 Lv.'+(100-h.rare)+' 起吃 '+h.rare+' 颗':'本阶不使用')+'</p></article>';
+                  return '<article class="hub-route"><strong>'+h.rank+' 阶 '+tile.gems(u.m)+'　Lv.'+h.start+' → 100</strong><p><b>对战</b> '+(h.at===h.begin?'无需额外刷取':'第 '+(h.begin+1)+'–'+h.at+' 轮，期间按掉落用糖')+'</p><p><b>'+tile.item('exp-candy-big','固定经验糖')+'</b> '+usage+'</p><p><b>'+tile.item('rare-candy','神奇糖果')+'</b> '+(h.rare?round(h.at)+'，从 Lv.'+(100-h.rare)+' 起吃 '+h.rare+' 颗':'本阶不使用')+'</p></article>';
                 }).join('')+'</details>').join('')+
               '<table><thead><tr><th>候选章节</th><th>秒/轮</th><th>金币/轮</th><th>每百轮掉糖</th><th>轮数 / 小时</th></tr></thead><tbody>'+
-              runs.map(x=>'<tr><td>'+esc(label(x))+'</td><td>'+x.seconds.toFixed(1)+'</td><td>'+(x.hasMoney?fmt(Math.round(x.income)):'—')+'</td><td>'+
+              runs.map(x=>'<tr><td'+tile.scene(x.ch)+'>'+esc(label(x))+'</td><td>'+x.seconds.toFixed(1)+'</td><td>'+(x.hasMoney?fmt(Math.round(x.income)):'—')+'</td><td>'+
                 (x.towns==null?'未知':list(x.rates.map(v=>Math.round(v*100/x.cooldown*10)/10)))+'</td><td>'+laps(x)+(x.complete?'<br>'+(x.elapsed/3600).toFixed(1)+' h':'')+'</td></tr>').join('')+
               '</tbody></table><div class="pg-note">战斗经验按每只队员独立获得，伙伴另计倍率和累计奖励。按均值累计城镇掉落，整颗后分给预计剩余击倒较多的成员。按普通自动循环估算，使用游戏每步默认时长和当前速度，实际动画与操作可能不同。联盟自动计时按全段。只比较高收益候选及已解锁的指定章节。掉落随机，按实际库存重算。</div>';
           } catch(e){$('out').textContent=e.message;}

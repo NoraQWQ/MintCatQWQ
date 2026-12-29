@@ -96,9 +96,7 @@ body.pcp-light #pcp-panel .pcp-resize{background:#25496c10}
 .mg-count .mg-forecast.got{color:var(--muted);font-weight:400}
 #pcp-family #fam-search{flex:2 1 115px}
 #fam-info{font-weight:650;color:var(--pg-accent)}
-.family-row{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;border-top:1px solid var(--line);padding:8px 4px}
-.family-row:hover{background:var(--inset)}
-.family-row strong,.pg-spike b{color:var(--gold)}
+.pg-spike b{color:var(--gold)}
 #pcp-panel .pg-spike>td{background:#eab61520}
 #pcp-mine :is(.mine-options,.mine-tools,.mine-progress-row,.mine-preset-row,.mine-preset-acts,.mine-pages,.mine-preset-head,.mine-ov-head,.mine-ov-row,.mine-values){display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:7px}
 #pcp-mine :is(.mine-ov-head,.mine-ov-row,.mine-preset-head){justify-content:space-between}
@@ -285,8 +283,6 @@ body.pcp-light #pcp-panel #pcp-update{background:var(--surface);color:var(--ink)
 #pcp-panel .pcp-dx-bonus-card .bar i{background:#ce8422}
 #pcp-panel .pcp-dx-bonus-card.on{border-color:var(--good);box-shadow:inset 0 0 0 1px var(--good)}
 #pcp-panel .pcp-dx-find:hover,#pcp-panel .pcp-next-btn:hover{background:var(--tint);border-color:var(--accent)}
-#pcp-panel .pcp-table tr.dx-missing td{background:transparent}
-#pcp-panel .pcp-table tr.dx-missing:hover td{background:var(--inset)}
 #pcp-panel .pcp-ts-picks .on.like,#pcp-panel .pcp-ts-picks label:has(input:checked){border-color:var(--good)}
 #pcp-panel .pcp-ts-picks .on.bad{border-color:var(--danger)}
 #pcp-panel .pcp-sp-hour.now{border-color:var(--good)}
@@ -304,8 +300,6 @@ body.pcp-light #pcp-panel #pcp-update{background:var(--surface);color:var(--ink)
 #pcp-hud .pcp-mark-body small.warn{color:var(--gold)}
 #pcp-hud #pcp-hud-next.hot b{color:var(--good)}
 @media(max-width:550px){
- #pcp-dxwrap .pcp-dex-table{min-width:480px}
- #pcp-tswrap .pcp-table{min-width:490px}
 }
 
 #pcp-training .pg-line label:has(#sq-buddy){white-space:nowrap;min-width:150px;max-width:100%}
@@ -492,8 +486,6 @@ body.pcp-light #pcp-panel #hub-launch .pcp-tabs i{color:color-mix(in srgb,var(--
 #pcp-panel .cc-over{color:var(--warn)}
 #pcp-panel #pcp-casino h3{font-size:14px;margin:15px 0 5px}
 #pcp-panel #pcp-tswrap{isolation:isolate}
-#pcp-panel #pcp-tswrap :is(thead,th){position:sticky;top:0;z-index:4;background:var(--inset)}
-#pcp-panel #pcp-tswrap tbody{position:relative;z-index:0}
 #pcp-panel .pcp-ts-card{display:inline-flex;align-items:center;gap:4px}
 .hub-stock{display:inline-grid;place-items:center;flex:none;width:19px;height:19px;vertical-align:middle}
 .hub-stock svg,.hub-stock img{width:100%;height:100%;object-fit:contain;image-rendering:pixelated}
@@ -535,8 +527,6 @@ body.pcp-light #pcp-panel #pcp-mine .hub-sweets{color:#006e65}
 #pcp-panel #pcp-mine .mine-xray-cell-val .hub-values{display:flex}
 #pcp-panel #pcp-mine .mine-xray-cell-val .hub-values span{display:inline}
 #pcp-panel #pcp-mine .mine-xray-row{padding:7px 8px}
-#pcp-panel #pcp-tswrap thead th{background-color:var(--inset);box-shadow:0 1px var(--line)}
-#pcp-panel #pcp-tswrap thead{position:static}
 #pcp-panel #pcp-tswrap .pcp-icon{z-index:0}
 #pcp-panel .pcp-ts-card:first-child svg{stroke-width:5px;color:#bf73dd}
 

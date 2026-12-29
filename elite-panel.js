@@ -31,7 +31,7 @@
             <button type="button" id="pcp-el-clear">清空排除</button>
           </div>
           <div class="el-note">只按仓库当前形态配队。勾选后排除对应个体。</div>
-          <div id="pcp-el-choices"></div>
+          <div id="pcp-el-choices" class="mc-grid"></div>
           <button type="button" id="pcp-el-more">显示更多</button>
         </details>
       </fieldset>
@@ -236,7 +236,7 @@
       const visible = [...banned, ...list.filter(m => !excluded.has(m.key))].filter(m =>
         [m.name, m.id].join(' ').toLowerCase().includes(query));
       $('choices').innerHTML = visible.slice(0,limit).map(m =>
-        '<label><input type="checkbox" value="' + esc(m.key) + '"' + (!m.key ? ' disabled' : excluded.has(m.key) ? ' checked' : '') +
+        '<label class="mc-tile"'+globalThis.PCPTiles.style(m.id)+'>'+globalThis.PCPTiles.top(m.id)+iconImg(m.id,'mc-art',!!m.shiny)+'<input type="checkbox" aria-label="排除 '+esc(m.name)+'" value="' + esc(m.key) + '"' + (!m.key ? ' disabled' : excluded.has(m.key) ? ' checked' : '') +
         '><span>' + esc(m.name) + (m.shiny ? ' ★' : '') + (m.mining ? ' · 挖矿中' : '') +
         (!m.key ? ' · 无个体编号' : '') + '</span><small>Lv.' + m.level + ' · ' + m.rank + '阶</small></label>'
       ).join('') || '<div class="el-note">没有匹配的成员</div>';
@@ -355,7 +355,7 @@
       const needWork = entries.filter(e => e.uid && e.exists && !sameSet(e.liveBan, e.banKeys));
       if (!needWork.length) return { changed: 0, skipped: entries.filter(e => !e.exists).length };
       if (document.querySelector('#modal-root.open, .mvd-root')) {
-        throw Error('请先关闭游戏中已打开的弹窗或技能列表，再执行自动禁技能。');
+        throw Error('请先关闭游戏中已打开的弹窗或技能列表，再执行一键组队。');
       }
       const gameNames = await lookupGameNames(needWork);
       const prevScreenEl = document.querySelector('.screen.active');
@@ -378,7 +378,7 @@
           await sleep(60);
         }
         if (document.querySelector('#modal-root.open')) {
-          throw Error('切到队伍页时游戏弹出了提示窗，请先关闭后再点「自动禁技能」。');
+          throw Error('切到队伍页时游戏弹出了提示窗，请先关闭后再点「一键组队」。');
         }
       }
       const pcSearch = document.getElementById('pc-search');
@@ -672,7 +672,7 @@
         const detail = 'Lv.' + mon.level + ' · ' + (mon.rank || 0) + '阶' +
           (source?.mining ? ' · 挖矿中' : '');
         lines.push((i + 1) + '. ' + label + ' ' + detail + '  禁招 ' + bans);
-        return '<div class="el-mon">' + iconImg(mon.id,'el-sprite',mon.shiny) +
+        return '<div class="mc-tile"'+globalThis.PCPTiles.style(mon.id)+'>'+globalThis.PCPTiles.top(mon.id)+iconImg(mon.id,'mc-art',!!mon.shiny) +
           '<span>' + esc(label) + '<small>' + esc(detail) + '</small></span><span>' + esc(bans) + '</span></div>';
       }).join('');
       const counts = '参选 ' + prepared.count + ' 只 · 本地引擎识别 ' + result.count + ' 项' +
@@ -686,13 +686,12 @@
         '<div class="el-score"><strong>' + esc(primary) + '</strong><span>' + esc(metrics.join(' · ')) + '</span></div>' +
         '<div class="el-row el-title"><b>' + esc(title) + '</b><span class="el-title-acts">' +
           (canAssemble ? '<button type="button" id="pcp-el-assemble" class="el-act-primary" title="在游戏选队窗口按顺序点选推荐队员，确认开战由你完成">一键组队</button>' : '') +
-          '<button type="button" id="pcp-el-ban" title="通过模拟手点游戏技能列表同步推荐禁招' + (diffBans ? '（' + diffBans + ' 只待调整）' : '（当前均一致）') + '">自动禁技能' + (diffBans ? ' (' + diffBans + ')' : '') + '</button>' +
           '<button type="button" id="pcp-el-copy">复制阵容</button>' +
         '</span></div>' +
-        (canAssemble ? '<div class="el-row el-autoban-row"><label><input type="checkbox" id="pcp-el-autoban"' + (diffBans ? ' checked' : '') + '>一键组队时同步模拟手点禁技能' + (diffBans ? '（' + diffBans + ' 只待调）' : '（当前均已一致）') + '</label></div>' : '') +
+        (canAssemble ? '<div class="el-row el-autoban-row"><label><input type="checkbox" id="pcp-el-autoban" checked>一键组队时同步模拟手点禁技能' + (diffBans ? '（' + diffBans + ' 只待调）' : '（当前均已一致）') + '</label></div>' : '') +
         '<div id="pcp-el-act-status" class="el-note" role="status"></div>' +
         '<div class="el-note">' + esc(explanation || '推荐阵容') + ' <span>建议禁用技能</span></div>' +
-        rows + '<div class="el-note">' + esc(counts) + '</div>';
+        '<div class="mc-grid">'+rows+'</div><div class="el-note">' + esc(counts) + '</div>';
 
       const setActStatus = (txt, err = false) => {
         const el = $('act-status');
@@ -702,10 +701,7 @@
       };
       const setActBusy = on => {
         assembling = on;
-        for (const id of ['assemble', 'ban']) {
-          const b = $(id);
-          if (b) b.disabled = on || busy;
-        }
+        if(assembleBtn)assembleBtn.disabled=on||busy;
       };
       const assembleBtn = $('assemble');
       if (assembleBtn) {
@@ -719,25 +715,6 @@
             setActStatus(msg);
           } catch (err) {
             setActStatus(err?.message || '一键组队失败，请检查游戏窗口。', true);
-          } finally {
-            setActBusy(false);
-          }
-        };
-      }
-      const banBtn = $('ban');
-      if (banBtn) {
-        banBtn.onclick = async () => {
-          if (assembling || busy) return;
-          setActBusy(true);
-          setActStatus('正在检查技能禁用状态…');
-          try {
-            const freshEntries = resolveTeamEntries(result, prepared);
-            const r = await applyMoveBans(freshEntries, resultOwner, t => setActStatus(t));
-            setActStatus(r.changed
-              ? '已通过模拟手点同步 ' + r.changed + ' 只宝可梦的技能禁用状态。'
-              : '所有推荐队员的禁招状态均已一致，无需调整。');
-          } catch (err) {
-            setActStatus(err?.message || '自动禁技能失败，请检查游戏窗口。', true);
           } finally {
             setActBusy(false);
           }

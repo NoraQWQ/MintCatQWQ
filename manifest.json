@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "薄荷猫QWQ",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "description": "薄荷猫QWQ · PokeCatch 本地助手 · 图鉴、闪光（路闪/培育屋/对战塔）、特殊、性格、Mega 石、精英一键组队与禁技能、好友礼物、进阶、地下通道、家族 +1、交换、游戏城、离线预测",
   "minimum_chrome_version": "111",
   "permissions": [

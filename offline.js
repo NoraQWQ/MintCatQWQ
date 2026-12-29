@@ -254,7 +254,7 @@
         const rules=await preload();if(token!==ticket)return;
         if(!standalone&&!rules.live)throw Error('当前游戏版本未能核对，请联网后重试。');
         $('build').textContent=ruleLabel(rules)+rules.build;
-        if(!force&&lastRun?.raw===raw&&lastRun.fast===fast&&lastRun.build===rules.build){
+        if(!force&&lastRun?.raw===raw&&lastRun.result.randomAt==null&&lastRun.fast===fast&&lastRun.build===rules.build){
           stop();render(lastRun.result,fast);return;
         }
         status('正在模拟…');
@@ -273,7 +273,7 @@
         document.body.append(iframe);
       }catch(e){fail(e.message)}
     }
-    $('run').onclick=()=>run(true);
+    $('run').onclick=()=>run();
     $('stop').onclick=()=>{stop();status('模拟已停止。')};
 
     if(!standalone){

@@ -12,7 +12,7 @@
       const existing = Array.isArray(pen.eggs) ? pen.eggs : [];
       const next = Number.isSafeInteger(pen.laid) ? pen.laid : (+save.stats?.hatched || 0) + existing.length;
       const start=next;
-      if(!Number.isSafeInteger(next)||next<0||next>Number.MAX_SAFE_INTEGER-10000)throw Error('无法读取累计产蛋序号。');
+      if(!Number.isSafeInteger(next)||next<0||next>Number.MAX_SAFE_INTEGER-1000000)throw Error('无法读取累计产蛋序号。');
       const cfg=ns.CONFIG.PENSION,sp=cfg.SPIKY_PICHU;
       const layers=G.pensionLayers?.()||[],ditto=!!G.pensionHasDitto?.();
       const parents=layers.map(slot=>{
@@ -35,13 +35,24 @@
       const rates=ratesFor(reg),rows=[];
       const special={stock:existing.flatMap((e,i)=>sp&&e.id===sp.form?[i+1]:[]),owned:!!(sp&&G.owns?.(sp.form))};
       const reason=!ditto?'缺少百变怪':!parents.length?'缺少可产蛋亲本':'';
-      special.reason=!sp?'游戏版本未提供该形态规则':reason||(!parents.some(p=>p.canSpike)?(parents.some(p=>sp.parents.includes(p.id))?'当前地区进度尚不能产出皮丘蛋':'请放入皮卡丘或雷丘'):'');
-      for(let i=0;i<500||(!special.reason&&!special.next&&i<10000);i++){
+      // 固定亲本独立预测。待入栏的蛋占序号，但不会消耗下一枚亲本蛋的果效。
+      if(!sp?.rate) special.reason='游戏版本未提供该形态规则';
+      else {
+        special.limit=1000000;
+        const odds=ratesFor(G.regionOfDex?.(25)||'kanto');
+        for(let i=wait.length;i<special.limit&&(!special.next||!special.shiny);i++){
+          const k=next+i;
+          if(G.fixedRoll('egg',k,2)>=sp.rate)continue;
+          const roll=G.fixedRoll('egg',k), boost=+(i-wait.length<(+pen.bx||0));
+          if(!special.next){special.next=i+1;special.k=k}
+          // sp=2 is the current game's shiny-parent rate.
+          if(!special.shiny&&roll<odds[2+boost])special.shiny=i+1;
+        }
+      }
+      for(let i=0;i<500;i++){
         const k=next+i,queued=i<wait.length;
         const p=queued||reason?null:parents[Math.floor(G.fixedRoll('egg',k,1)*parents.length)];
         const spike=!!p?.canSpike&&G.fixedRoll('egg',k,2)<sp.rate;
-        if(spike&&!special.next)Object.assign(special,{next:i+1,k,parent:p});
-        if(i>=500)continue;
         const roll=G.fixedRoll('egg',k),rs=ratesFor(p?.reg||reg);
         const actual=existing.find(e=>e.k===k);
         rows.push({k,parent:p,queued,spike,hits:rs.map(r=>roll<r),confirmed:actual?.so==null?actual?.shiny:actual.so===1});
@@ -158,7 +169,7 @@
         if (!m || !G.DEX[m.id]) continue;
         const goal = G.buddyGoal({...m,level:100});
         if (!goals[goal]) goals[goal] = Array.from({length:101}, (_,level) => G.buddyGoal({...m,level:level||1}));
-        mons.push({id:m.id, uid:m.uid, level:m.level, xp:m.xp || 0, rank:G.rankOf(m), shiny:!!m.shiny,
+        mons.push({id:m.id, gems:(ns.Underground?.rankKeys?.(m.id)||[]).map(k=>String(k).split(':')[0]), uid:m.uid, level:m.level, xp:m.xp || 0, rank:G.rankOf(m), shiny:!!m.shiny,
           name:ns.I18N_DATA?.['zh-Hans']?.pokemon?.[m.id]?.[0] || G.DEX[m.id].name, goal, cap:G.capFor(m),
           buddy:m.uid === state.buddy?.uid, ko:m.uid === state.buddy?.uid ? +state.buddy.ko || 0 : 0});
       }

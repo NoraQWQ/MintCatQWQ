@@ -238,14 +238,6 @@ table.pcp-table.taste td.mon .pcp-shiny-name{color:var(--gold);font-weight:700}
 .pcp-ver{color:var(--gold);font-size:10px;font-weight:600;letter-spacing:0}
 .pcp-by{color:var(--muted);font-size:10px}
 #pcp-dex[hidden],#pcp-elite[hidden],#pcp-taste[hidden],#pcp-dest[hidden],#pcp-special[hidden],#pcp-mega[hidden],#pcp-info[hidden]{display:none!important}
-table.pcp-dex-table td{padding:3px 4px;vertical-align:middle}
-table.pcp-dex-table td.icon{width:24px;text-align:center}
-table.pcp-dex-table img{width:22px;height:22px;image-rendering:pixelated;vertical-align:middle}
-table.pcp-dex-table tr.dx-missing td{background:var(--inset)}
-table.pcp-dex-table tr.dx-missing .dx-shiny{color:var(--warn)}
-table.pcp-dex-table .dx-shiny{color:var(--gold);font-weight:600}
-table.pcp-dex-table .dx-ok{color:var(--good)}
-table.pcp-dex-table small{color:var(--muted)}
 .pcp-dx-bonus{padding:0 10px 4px}
 .pcp-dx-bonus-h{display:flex;align-items:baseline;gap:6px;font-size:10px;color:var(--muted);margin:2px 0 4px}
 .pcp-dx-bonus-h b{color:var(--gold);font-size:11px}
@@ -333,9 +325,6 @@ table.pcp-dex-table small{color:var(--muted)}
 #pcp-elite .el-score{display:flex;align-items:center;flex-wrap:wrap;gap:3px 12px;padding:8px 10px;background:var(--el-input);border-radius:8px;margin:6px 0}
 #pcp-elite .el-score strong{color:var(--el-accent);font-size:18px}
 #pcp-elite .el-title{justify-content:space-between;margin:6px 0}
-#pcp-elite .el-mon{display:grid;align-items:center;gap:5px;grid-template-columns:30px minmax(0,1.2fr) minmax(0,1fr);border-top:1px solid var(--el-border);padding:4px 0;overflow-wrap:anywhere;clear:both}
-#pcp-elite .el-mon small{display:block}
-#pcp-elite .el-mon span:last-child{text-align:right;color:var(--el-warn)}
 #pcp-elite .el-sprite{width:30px;height:30px;object-fit:contain;image-rendering:pixelated}
 /* Local nursery and leveling. */
 #pcp-panel .pcp-tabs{flex-wrap:wrap;gap:4px}

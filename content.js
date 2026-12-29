@@ -84,7 +84,7 @@
   const { boot: bootEngine, call } = createEngineClient(setStatus);
   const readSave = createSaveReader(() => localStorage.getItem(SAVE_KEY));
   const routeTask = latestTask(), pbTask = latestTask(), specialTask = latestTask();
-  var saveData = null, summary = null, saveEpoch = 0;
+  var saveData = null, summary = null, saveEpoch = 0, shinySet;
   var planSeq = 0;
   var rows = [], planMeta = null, computing = false, stale = false, autoComputed = false, targetState = null, targetAllK = false, targetAllWeather = true;
   var specialState = null, specialHours = 168;
@@ -175,6 +175,7 @@
     lastSummaryAt = Date.now();
     retryAt = 0;
     summary = result;
+    shinySet=new Set(summary?.shinyIds);
     updateBadge(result);
     if (!result || !result.ok) {
       setStatus(result?.error || '读取进度失败。');
@@ -268,6 +269,109 @@
   function iconImg(id, cls, shiny) {
     const style = iconFor(id, shiny !== false);
     return style ? '<span aria-hidden="true" class="pcp-icon ' + cls + '" style="' + style + '"></span>' : '<span class="' + cls + ' pcp-icon-none">✦</span>';
+  }
+// 游戏地区色与场景索引来自随包规则。仅使用同站素材。
+  const tile = globalThis.PCPTiles = (function () {
+    const {colors,forms,paths,chapters} = {"colors":{"kanto":"#e3353b","johto":"#c9a227","hoenn":"#2f9e6e","sinnoh":"#6f7fd8","unova":"#4a5260","kalos":"#d8709a"},"forms":{"17201":"johto","20101":"johto","20102":"johto","20103":"johto","20104":"johto","20105":"johto","20106":"johto","20107":"johto","20108":"johto","20109":"johto","20110":"johto","20111":"johto","20112":"johto","20113":"johto","20114":"johto","20115":"johto","20116":"johto","20117":"johto","20118":"johto","20119":"johto","20120":"johto","20121":"johto","20122":"johto","20123":"johto","20124":"johto","20125":"johto","20126":"johto","20127":"johto","35101":"hoenn","35102":"hoenn","35103":"hoenn","38601":"hoenn","38602":"hoenn","38603":"hoenn","41201":"sinnoh","41202":"sinnoh","41301":"sinnoh","41302":"sinnoh","42101":"sinnoh","42201":"sinnoh","42301":"sinnoh","47901":"sinnoh","47902":"sinnoh","47903":"sinnoh","47904":"sinnoh","47905":"sinnoh","48701":"sinnoh","49201":"sinnoh","49301":"sinnoh","49302":"sinnoh","49303":"sinnoh","49304":"sinnoh","49305":"sinnoh","49306":"sinnoh","49307":"sinnoh","49308":"sinnoh","49309":"sinnoh","49310":"sinnoh","49311":"sinnoh","49312":"sinnoh","49313":"sinnoh","49314":"sinnoh","49315":"sinnoh","49316":"sinnoh","49317":"sinnoh","52101":"unova","55001":"unova","55501":"unova","58501":"unova","58502":"unova","58503":"unova","58601":"unova","58602":"unova","58603":"unova","59201":"unova","59301":"unova","64101":"unova","64201":"unova","64501":"unova","64601":"unova","64602":"unova","64801":"unova","64901":"unova","64902":"unova","64903":"unova","64904":"unova","66601":"kalos","66602":"kalos","66603":"kalos","66604":"kalos","66605":"kalos","66606":"kalos","66607":"kalos","66608":"kalos","66609":"kalos","66610":"kalos","66611":"kalos","66612":"kalos","66613":"kalos","66614":"kalos","66615":"kalos","66616":"kalos","66617":"kalos","66618":"kalos","66619":"kalos","66801":"kalos","66901":"kalos","66902":"kalos","66903":"kalos","66904":"kalos","67001":"kalos","67002":"kalos","67003":"kalos","67004":"kalos","67101":"kalos","67102":"kalos","67103":"kalos","67104":"kalos","67601":"kalos","67602":"kalos","67603":"kalos","67604":"kalos","67605":"kalos","67606":"kalos","67607":"kalos","67608":"kalos","67609":"kalos","67801":"kalos","68101":"kalos","70031":"kalos","70061":"kalos","70062":"kalos","70091":"kalos","70151":"kalos","70181":"kalos","70651":"kalos","70801":"kalos","70941":"kalos","71001":"kalos","71002":"kalos","71003":"kalos","71101":"kalos","71102":"kalos","71103":"kalos","71151":"kalos","71271":"kalos","71301":"kalos","71421":"kalos","71501":"kalos","71502":"kalos","71811":"kalos","72001":"kalos","72081":"kalos","72121":"kalos","72141":"kalos","72291":"kalos","72481":"kalos","72541":"kalos","72571":"kalos","72601":"kalos","72821":"kalos","73021":"kalos","73031":"kalos","73061":"kalos","73081":"kalos","73101":"kalos","73191":"kalos","73231":"kalos","73341":"kalos","73541":"kalos","73591":"kalos","73621":"kalos","73731":"kalos","73761":"kalos","73801":"kalos","73811":"kalos","73821":"kalos","73831":"kalos","73841":"kalos","74281":"kalos","74451":"kalos","74481":"kalos","74601":"kalos","74751":"kalos","75311":"kalos","77191":"kalos","90025":"kanto","90125":"kanto","90225":"kanto"},"paths":["assets/bg/scenes/labo-professeur-chen-710x400.webp","assets/bg/scenes/01-prairie-ouverte-710x400.webp","assets/bg/scenes/50-centre-pokemon-v2-710x400.webp","assets/bg/scenes/02-chemin-boise-lisiere-710x400.webp","assets/bg/scenes/12-foret-jade-v2-710x400.webp","assets/bg/scenes/56-musee-argenta-710x400.webp","assets/bg/scenes/26-arene-pierre-710x400.webp","assets/bg/scenes/03-sentier-rocheux-710x400.webp","assets/bg/scenes/15-grotte-sombre-710x400.webp","assets/bg/scenes/05-pont-pepite-v2-710x400.webp","assets/bg/scenes/27-arene-ondine-710x400.webp","assets/bg/scenes/04-berge-riviere-710x400.webp","assets/bg/scenes/52-oceane-interieur-710x400.webp","assets/bg/scenes/14-grotte-taupiqueur-710x400.webp","assets/bg/scenes/28-arene-major-bob-710x400.webp","assets/bg/scenes/58-manoir-celadon-710x400.webp","assets/bg/scenes/29-arene-erika-710x400.webp","assets/bg/scenes/16-tour-pokemon-710x400.webp","assets/bg/scenes/06-pontons-peche-710x400.webp","assets/bg/scenes/07-prairie-cotiere-710x400.webp","assets/bg/scenes/17-safari-prairie-710x400.webp","assets/bg/scenes/30-arene-koga-710x400.webp","assets/bg/scenes/08-piste-cyclable-710x400.webp","assets/bg/scenes/22-repaire-rocket-710x400.webp","assets/bg/scenes/54-dojo-safrania-710x400.webp","assets/bg/scenes/23-sylphe-sarl-710x400.webp","assets/bg/scenes/31-arene-morgane-710x400.webp","assets/bg/scenes/10-pleine-mer-710x400.webp","assets/bg/scenes/19-centrale-abandonnee-710x400.webp","assets/bg/scenes/20-iles-ecume-v2-710x400.webp","assets/bg/scenes/51-labo-cramois-710x400.webp","assets/bg/scenes/21-manoir-pokemon-710x400.webp","assets/bg/scenes/32-arene-auguste-710x400.webp","assets/bg/scenes/33-arene-giovanni-710x400.webp","assets/bg/scenes/11-approche-ligue-710x400.webp","assets/bg/scenes/24-route-victoire-710x400.webp","assets/bg/scenes/34-ligue-olga-710x400.webp","assets/bg/scenes/35-ligue-aldo-v2-710x400.webp","assets/bg/scenes/36-ligue-agatha-710x400.webp","assets/bg/scenes/37-ligue-peter-710x400.webp","assets/bg/scenes/38-maitre-blue-710x400.webp","assets/bg/scenes/johto-labo-orme-710x400.webp","assets/bg/scenes/johto-prairies-710x400.webp","assets/bg/scenes/johto-tour-chetiflor-710x400.webp","assets/bg/scenes/johto-arene-mauville-710x400.webp","assets/bg/scenes/johto-ruines-alpha-710x400.webp","assets/bg/scenes/johto-caves-jumelles-v8-710x400.webp","assets/bg/scenes/johto-puits-ramoloss-710x400.webp","assets/bg/scenes/johto-arene-ecorcia-710x400.webp","assets/bg/scenes/johto-bois-chenes-v2-710x400.webp","assets/bg/scenes/parc-pension-710x400.webp","assets/bg/scenes/57-maison-leo-710x400.webp","assets/bg/scenes/johto-doublonville-710x400.webp","assets/bg/scenes/johto-arene-doublonville-710x400.webp","assets/bg/scenes/johto-parc-naturel-710x400.webp","assets/bg/scenes/johto-tour-cendree-710x400.webp","assets/bg/scenes/johto-theatre-rosalia-710x400.webp","assets/bg/scenes/johto-arene-rosalia-710x400.webp","assets/bg/scenes/johto-cote-710x400.webp","assets/bg/scenes/johto-maison-irisia-710x400.webp","assets/bg/scenes/johto-arene-irisia-710x400.webp","assets/bg/scenes/johto-iles-tourbillon-710x400.webp","assets/bg/scenes/johto-phare-oliville-710x400.webp","assets/bg/scenes/johto-arene-oliville-710x400.webp","assets/bg/scenes/johto-sentier-montagne-710x400.webp","assets/bg/scenes/johto-mont-creuset-710x400.webp","assets/bg/scenes/johto-lac-colere-v2-710x400.webp","assets/bg/scenes/johto-repaire-rocket-710x400.webp","assets/bg/scenes/johto-arene-acajou-710x400.webp","assets/bg/scenes/johto-sous-sol-doublonville-710x400.webp","assets/bg/scenes/johto-tour-radio-v2-710x400.webp","assets/bg/scenes/johto-route-glace-v2-710x400.webp","assets/bg/scenes/johto-antre-dragon-v2-710x400.webp","assets/bg/scenes/johto-arene-ebenelle-710x400.webp","assets/bg/scenes/johto-ligue-clement-710x400.webp","assets/bg/scenes/johto-ligue-koga-710x400.webp","assets/bg/scenes/johto-ligue-aldo-710x400.webp","assets/bg/scenes/johto-ligue-marion-v2-710x400.webp","assets/bg/scenes/johto-maitre-peter-710x400.webp","assets/bg/scenes/johto-mont-argente-v2-710x400.webp","assets/bg/scenes/johto-sommet-mont-argente-710x400.webp","assets/bg/scenes/hoenn-laboratoire-seko-710x400.webp","assets/bg/scenes/hoenn-prairie-tropicale-710x400.webp","assets/bg/scenes/hoenn-lisiere-humide-710x400.webp","assets/bg/scenes/hoenn-cote-rocheuse-710x400.webp","assets/bg/scenes/hoenn-bois-clementi-710x400.webp","assets/bg/scenes/hoenn-arene-merouville-710x400.webp","assets/bg/scenes/hoenn-route-116-710x400.webp","assets/bg/scenes/hoenn-tunnel-merazon-710x400.webp","assets/bg/scenes/hoenn-archipel-routes-105-108-710x400.webp","assets/bg/scenes/hoenn-grotte-granite-710x400.webp","assets/bg/scenes/hoenn-arene-myokara-710x400.webp","assets/bg/scenes/hoenn-epave-710x400.webp","assets/bg/scenes/hoenn-plage-tropicale-710x400.webp","assets/bg/scenes/hoenn-musee-oceanographique-710x400.webp","assets/bg/scenes/hoenn-piste-cyclable-maritime-710x400.webp","assets/bg/scenes/hoenn-arene-lavandia-710x400.webp","assets/bg/scenes/hoenn-vergazon-710x400.webp","assets/bg/scenes/hoenn-contreforts-volcaniques-710x400.webp","assets/bg/scenes/hoenn-chemin-ardent-710x400.webp","assets/bg/scenes/hoenn-route-cendres-710x400.webp","assets/bg/scenes/hoenn-sentier-sinuroc-710x400.webp","assets/bg/scenes/hoenn-arene-vermilava-710x400.webp","assets/bg/scenes/hoenn-vallee-route-114-710x400.webp","assets/bg/scenes/hoenn-site-meteore-710x400.webp","assets/bg/scenes/hoenn-sommet-mont-chimnee-710x400.webp","assets/bg/scenes/hoenn-desert-route-111-710x400.webp","assets/bg/scenes/hoenn-tour-mirage-710x400.webp","assets/bg/scenes/hoenn-new-lavandia-710x400.webp","assets/bg/scenes/hoenn-devon-sarl-710x400.webp","assets/bg/scenes/hoenn-arene-clementi-ville-710x400.webp","assets/bg/scenes/hoenn-route-118-710x400.webp","assets/bg/scenes/hoenn-route-123-710x400.webp","assets/bg/scenes/hoenn-jungle-route-119-710x400.webp","assets/bg/scenes/hoenn-institut-meteo-710x400.webp","assets/bg/scenes/hoenn-foret-lacs-route-120-710x400.webp","assets/bg/scenes/hoenn-arene-cimetronelle-710x400.webp","assets/bg/scenes/hoenn-vergers-est-hoenn-710x400.webp","assets/bg/scenes/hoenn-parc-safari-hoenn-710x400.webp","assets/bg/scenes/hoenn-pleine-mer-710x400.webp","assets/bg/scenes/hoenn-mont-memoria-interieur-710x400.webp","assets/bg/scenes/hoenn-sommet-mont-memoria-710x400.webp","assets/bg/scenes/hoenn-planque-aqua-710x400.webp","assets/bg/scenes/hoenn-algatia-710x400.webp","assets/bg/scenes/hoenn-cote-route-125-710x400.webp","assets/bg/scenes/hoenn-grotte-trefonds-marees-710x400.webp","assets/bg/scenes/hoenn-grotte-trefonds-glace-710x400.webp","assets/bg/scenes/hoenn-centre-spatial-710x400.webp","assets/bg/scenes/hoenn-arene-algatia-710x400.webp","assets/bg/scenes/hoenn-planque-magma-710x400.webp","assets/bg/scenes/hoenn-archipel-recifs-710x400.webp","assets/bg/scenes/hoenn-fonds-sous-marins-710x400.webp","assets/bg/scenes/hoenn-caverne-fondmer-710x400.webp","assets/bg/scenes/hoenn-chambre-ancienne-sous-marine-710x400.webp","assets/bg/scenes/hoenn-grotte-origine-710x400.webp","assets/bg/scenes/hoenn-courants-marins-710x400.webp","assets/bg/scenes/hoenn-haute-mer-routes-129-131-710x400.webp","assets/bg/scenes/hoenn-arene-atalanopolis-710x400.webp","assets/bg/scenes/hoenn-eternara-710x400.webp","assets/bg/scenes/hoenn-route-victoire-hoenn-710x400.webp","assets/bg/scenes/hoenn-conseil4-damien-710x400.webp","assets/bg/scenes/hoenn-conseil4-spectra-710x400.webp","assets/bg/scenes/hoenn-conseil4-glacia-710x400.webp","assets/bg/scenes/hoenn-conseil4-aragon-710x400.webp","assets/bg/scenes/hoenn-maitre-pierre-rochard-710x400.webp","assets/bg/scenes/sinnoh-rive-lac-verite-710x400.webp","assets/bg/scenes/sinnoh-route-201-710x400.webp","assets/bg/scenes/sinnoh-lac-verite-710x400.webp","assets/bg/scenes/sinnoh-route-202-710x400.webp","assets/bg/scenes/sinnoh-route-203-710x400.webp","assets/bg/scenes/sinnoh-entree-charbourg-710x400.webp","assets/bg/scenes/sinnoh-mine-charbourg-710x400.webp","assets/bg/scenes/sinnoh-musee-minier-charbourg-710x400.webp","assets/bg/scenes/sinnoh-arene-charbourg-710x400.webp","assets/bg/scenes/sinnoh-route-204-710x400.webp","assets/bg/scenes/sinnoh-pre-floraville-710x400.webp","assets/bg/scenes/sinnoh-route-205-710x400.webp","assets/bg/scenes/sinnoh-eoliennes-710x400.webp","assets/bg/scenes/sinnoh-foret-vestigion-710x400.webp","assets/bg/scenes/sinnoh-vieux-chateau-710x400.webp","assets/bg/scenes/sinnoh-batiment-galaxie-vestigion-710x400.webp","assets/bg/scenes/sinnoh-vestigion-710x400.webp","assets/bg/scenes/sinnoh-arene-vestigion-710x400.webp","assets/bg/scenes/sinnoh-route-206-710x400.webp","assets/bg/scenes/sinnoh-grotte-reveche-710x400.webp","assets/bg/scenes/sinnoh-route-207-710x400.webp","assets/bg/scenes/sinnoh-mont-couronne-interieur-710x400.webp","assets/bg/scenes/sinnoh-route-208-710x400.webp","assets/bg/scenes/sinnoh-unionpolis-710x400.webp","assets/bg/scenes/sinnoh-square-paisible-710x400.webp","assets/bg/scenes/sinnoh-arene-unionpolis-710x400.webp","assets/bg/scenes/sinnoh-route-209-710x400.webp","assets/bg/scenes/sinnoh-tour-perdue-710x400.webp","assets/bg/scenes/sinnoh-tour-sacree-710x400.webp","assets/bg/scenes/sinnoh-ruines-bonville-710x400.webp","assets/bg/scenes/sinnoh-route-210-sud-710x400.webp","assets/bg/scenes/sinnoh-route-215-710x400.webp","assets/bg/scenes/sinnoh-voilaroc-710x400.webp","assets/bg/scenes/sinnoh-arene-voilaroc-710x400.webp","assets/bg/scenes/sinnoh-hangar-galaxie-710x400.webp","assets/bg/scenes/sinnoh-route-214-710x400.webp","assets/bg/scenes/sinnoh-tunnel-ruinemaniac-710x400.webp","assets/bg/scenes/sinnoh-rive-lac-courage-710x400.webp","assets/bg/scenes/sinnoh-route-213-710x400.webp","assets/bg/scenes/sinnoh-grand-marais-710x400.webp","assets/bg/scenes/sinnoh-route-212-710x400.webp","assets/bg/scenes/sinnoh-jardin-trophee-710x400.webp","assets/bg/scenes/sinnoh-route-212-nord-710x400.webp","assets/bg/scenes/sinnoh-arene-verchamps-710x400.webp","assets/bg/scenes/sinnoh-route-210-710x400.webp","assets/bg/scenes/sinnoh-route-211-710x400.webp","assets/bg/scenes/sinnoh-route-218-710x400.webp","assets/bg/scenes/sinnoh-joliberges-710x400.webp","assets/bg/scenes/sinnoh-arene-joliberges-710x400.webp","assets/bg/scenes/sinnoh-ile-fer-exterieur-710x400.webp","assets/bg/scenes/sinnoh-ile-fer-710x400.webp","assets/bg/scenes/sinnoh-lac-courage-asseche-710x400.webp","assets/bg/scenes/sinnoh-route-216-710x400.webp","assets/bg/scenes/sinnoh-route-217-710x400.webp","assets/bg/scenes/sinnoh-rive-lac-savoir-710x400.webp","assets/bg/scenes/sinnoh-lac-savoir-710x400.webp","assets/bg/scenes/sinnoh-arene-frimapic-710x400.webp","assets/bg/scenes/sinnoh-qg-galaxie-voilaroc-710x400.webp","assets/bg/scenes/sinnoh-mont-couronne-neige-710x400.webp","assets/bg/scenes/sinnoh-colonnes-lances-710x400.webp","assets/bg/scenes/sinnoh-source-adieu-710x400.webp","assets/bg/scenes/sinnoh-monde-distorsion-710x400.webp","assets/bg/scenes/sinnoh-route-219-710x400.webp","assets/bg/scenes/sinnoh-chenal-220-710x400.webp","assets/bg/scenes/sinnoh-route-221-710x400.webp","assets/bg/scenes/sinnoh-route-222-710x400.webp","assets/bg/scenes/sinnoh-arene-rivamar-710x400.webp","assets/bg/scenes/sinnoh-chenal-223-710x400.webp","assets/bg/scenes/sinnoh-route-victoire-710x400.webp","assets/bg/scenes/sinnoh-conseil-aaron-710x400.webp","assets/bg/scenes/sinnoh-conseil-terry-710x400.webp","assets/bg/scenes/sinnoh-conseil-adrien-710x400.webp","assets/bg/scenes/sinnoh-conseil-lucio-710x400.webp","assets/bg/scenes/sinnoh-salle-cynthia-710x400.webp","assets/bg/scenes/sinnoh-route-225-710x400.webp","assets/bg/scenes/sinnoh-chenal-226-710x400.webp","assets/bg/scenes/sinnoh-route-227-710x400.webp","assets/bg/scenes/sinnoh-route-228-710x400.webp","assets/bg/scenes/sinnoh-mont-abrupt-710x400.webp","assets/bg/scenes/unys-renouet-710x400.webp","assets/bg/scenes/unys-arabelle-710x400.webp","assets/bg/scenes/unys-ogoesse-710x400.webp","assets/bg/scenes/unys-vestiges-reve-710x400.webp","assets/bg/scenes/unys-arene-ogoesse-710x400.webp","assets/bg/scenes/unys-veine-souterraine-710x400.webp","assets/bg/scenes/unys-maillard-710x400.webp","assets/bg/scenes/unys-arene-maillard-710x400.webp","assets/bg/scenes/unys-foret-empoigne-710x400.webp","assets/bg/scenes/unys-pont-sagiciel-710x400.webp","assets/bg/scenes/unys-arene-volucite-710x400.webp","assets/bg/scenes/unys-desert-delassant-710x400.webp","assets/bg/scenes/unys-chateau-enfoui-710x400.webp","assets/bg/scenes/unys-meanville-710x400.webp","assets/bg/scenes/unys-arene-meanville-710x400.webp","assets/bg/scenes/unys-pont-yoneuve-710x400.webp","assets/bg/scenes/unys-hangar-frigorifique-710x400.webp","assets/bg/scenes/unys-arene-port-yoneuve-710x400.webp","assets/bg/scenes/unys-grotte-electrolithe-710x400.webp","assets/bg/scenes/unys-grotte-parsemille-710x400.webp","assets/bg/scenes/unys-arene-parsemille-710x400.webp","assets/bg/scenes/unys-tour-cieux-710x400.webp","assets/bg/scenes/unys-mont-fore-710x400.webp","assets/bg/scenes/unys-arene-flocombe-710x400.webp","assets/bg/scenes/unys-tourbiere-flocombe-710x400.webp","assets/bg/scenes/unys-tour-dragospire-710x400.webp","assets/bg/scenes/unys-arene-janusia-710x400.webp","assets/bg/scenes/unys-route-victoire-710x400.webp","assets/bg/scenes/unys-salle-anis-710x400.webp","assets/bg/scenes/unys-salle-pieris-710x400.webp","assets/bg/scenes/unys-salle-percila-710x400.webp","assets/bg/scenes/unys-salle-kunz-710x400.webp","assets/bg/scenes/unys-palais-n-710x400.webp","assets/bg/scenes/unys-pont-hameau-710x400.webp","assets/bg/scenes/unys-baie-vaguelone-710x400.webp","assets/bg/scenes/unys-foret-blanche-710x400.webp","assets/bg/scenes/unys-ville-noire-710x400.webp","assets/bg/scenes/unys-bois-illusions-710x400.webp","assets/bg/scenes/unys-grotte-cyclopeenne-710x400.webp","assets/bg/scenes/kalos-bourg-croquis-710x400.webp","assets/bg/scenes/kalos-quarellis-710x400.webp","assets/bg/scenes/kalos-foret-neuvartault-710x400.webp","assets/bg/scenes/kalos-arene-neuvartault-710x400.webp","assets/bg/scenes/kalos-illumis-710x400.webp","assets/bg/scenes/kalos-labo-platane-710x400.webp","assets/bg/scenes/kalos-fort-vanitas-710x400.webp","assets/bg/scenes/kalos-palais-chaydeuvre-710x400.webp","assets/bg/scenes/kalos-cave-connecterre-710x400.webp","assets/bg/scenes/kalos-roche-sur-gliffe-710x400.webp","assets/bg/scenes/kalos-grotte-etincelante-710x400.webp","assets/bg/scenes/kalos-relifac-710x400.webp","assets/bg/scenes/kalos-arene-relifac-710x400.webp","assets/bg/scenes/kalos-cromlach-710x400.webp","assets/bg/scenes/kalos-grotte-miroitante-710x400.webp","assets/bg/scenes/kalos-arene-yantreizh-710x400.webp","assets/bg/scenes/kalos-tour-maitrise-710x400.webp","assets/bg/scenes/kalos-baie-azur-710x400.webp","assets/bg/scenes/kalos-arene-port-temperes-710x400.webp","assets/bg/scenes/kalos-centrale-710x400.webp","assets/bg/scenes/kalos-arene-illumis-710x400.webp","assets/bg/scenes/kalos-usine-poke-balls-710x400.webp","assets/bg/scenes/kalos-arene-romant-710x400.webp","assets/bg/scenes/kalos-hotel-desolation-710x400.webp","assets/bg/scenes/kalos-la-frescale-710x400.webp","assets/bg/scenes/kalos-caverne-gelee-710x400.webp","assets/bg/scenes/volcanion-route-mammochon-710x400.webp","assets/bg/scenes/kalos-arene-flusselles-710x400.webp","assets/bg/scenes/kalos-repaire-flare-710x400.webp","assets/bg/scenes/kalos-mozheim-710x400.webp","assets/bg/scenes/kalos-arene-auffrac-710x400.webp","assets/bg/scenes/kalos-bois-dedale-710x400.webp","assets/bg/scenes/kalos-village-pokemon-710x400.webp","assets/bg/scenes/kalos-route-victoire-710x400.webp","assets/bg/scenes/kalos-ligue-malva-710x400.webp","assets/bg/scenes/kalos-ligue-narcisse-710x400.webp","assets/bg/scenes/kalos-ligue-thymeo-710x400.webp","assets/bg/scenes/kalos-ligue-dracena-710x400.webp","assets/bg/scenes/kalos-ligue-diantha-710x400.webp","assets/bg/scenes/kalos-batisques-710x400.webp","assets/bg/scenes/kalos-safari-amis-710x400.webp","assets/bg/scenes/kalos-grotte-coda-710x400.webp"],"chapters":[[1,{"Labo du Prof. Chen":0,"Route 1":1,"Jadielle":2,"Route 2":3,"Forêt de Jade":4,"Argenta":2,"Musée d'Argenta":5,"Arène d'Argenta":6}],[7,{"Route 3":7,"Centre Pokémon (Route 4)":2,"Mont Sélénite":8,"Route 4":7,"Azuria":2,"Pont Pépite":9,"Arène d'Azuria":10}],[1,{"Route 5":1,"Route 6":11,"Carmin sur Mer":2,"Océane":12,"Route 11":1,"Grotte Taupiqueur":13,"Arène de Carmin":14}],[7,{"Route 9":7,"Route 10":7,"Grotte":8,"Lavanville":2,"Route 8":1,"Route 7":1,"Céladopole":2,"Manoir Céladon":15,"Arène de Céladopole":16}],[17,{"Tour Pokémon":17,"Lavanville":2,"Route 12":18,"Route 12-13":18,"Route 14-15":19,"Parmanie":2,"Parc Safari":20,"Arène de Parmanie":21}],[22,{"Piste Cyclable":22,"Céladopole":2,"Repaire Rocket":23,"Routes 7-8":1,"Safrania":2,"Dojo de Safrania":24,"Sylphe SARL":25,"Sylphe SARL 7e":25,"Arène de Safrania":26}],[27,{"Routes 19-20":27,"Centrale":2,"Îles Écume":29,"Cramois'Île":2,"Labo de Cramois'Île":30,"Manoir Pokémon":31,"Arène de Cramois'Île":32}],[27,{"Route 21":27,"Bourg Palette":2,"Route 1":1,"Forêt de Jade":4,"Jadielle":2,"Route 22":11,"Arène de Jadielle":33}],[34,{"Route 23":34,"Route Victoire":35}],[2,{"Plateau Indigo":2,"Salle 4":36}],[2,{"Plateau Indigo":2,"Salle 4":37}],[2,{"Plateau Indigo":2,"Salle 4":38}],[2,{"Plateau Indigo":2,"Salle 4":39}],[2,{"Plateau Indigo":2,"Salle 4":40}],[42,{"Labo du Prof. Orme":41,"Bourg Geon":2,"Route 29":42,"Ville Griotte":2,"Routes 30-31":42,"Mauville":2,"Assistant du Prof. Orme":41,"Tour Chétiflor":43,"Arène de Mauville":44}],[42,{"Route 32":42,"Ruines d'Alpha":45,"Caves Jumelles":46,"Route 33":42,"Écorcia":2,"Puits Ramoloss":47,"Arène d'Écorcia":48}],[49,{"Bois aux Chênes":49,"Route 34":42,"Pension de la Route 34":50,"Doublonville":2,"Maison de Léo":51,"Route 35":42,"Arène de Doublonville":53}],[54,{"Parc Naturel":54,"Route 36":42,"Route 37":42,"Rosalia":2,"Tour Cendrée":55,"Théâtre de Rosalia":56,"Arène de Rosalia":57}],[42,{"Route 38":42,"Route 39":42,"Oliville":2,"Routes 40-41":58,"Irisia":2,"Maison d'Irisia":59,"Arène d'Irisia":60}],[61,{"Îles Tourbillon":61,"Oliville":2,"Route 39":42,"Phare d'Oliville":62,"Arène d'Oliville":63}],[64,{"Route 42":64,"Mont Creuset":65,"Acajou":2,"Route 43":42,"Lac Colère":66}],[42,{"Route 43":42,"Acajou":2,"Repaire Rocket":67,"Repaire Rocket B2":67,"Arène d'Acajou":68}],[2,{"Doublonville":2,"Sous-sol":69,"Tour Radio":70,"Tour Radio 5F":70}],[64,{"Route 44":64,"Route de Glace":71,"Ébènelle":2,"Routes 45-46":64,"Antre du Dragon":72,"Arène d'Ébènelle":73}],[64,{"Route 26":64,"Route 27":64,"Route Victoire":35}],[2,{"Plateau Indigo":2,"Salle":74,"Salle 4":74}],[2,{"Plateau Indigo":2,"Salle":75,"Salle 4":75}],[2,{"Plateau Indigo":2,"Salle":76,"Salle 4":76}],[2,{"Plateau Indigo":2,"Salle":77,"Salle 4":77}],[2,{"Plateau Indigo":2,"Salle":78,"Salle 4":78}],[11,{"Labo du Prof. Chen":0,"Route 22":11,"Route 28":64,"Mont Argenté":79,"Sommet":80,"Sommet du Mont Argenté":80}],[82,{"Labo du Prof. Seko":81,"Bourg-en-Vol":2,"Route 101":82,"Rosyères":2,"Routes 102-103":83,"Clémenti-Ville":2,"Route 104":84,"Bois Clémenti":85,"Mérouville":2,"Arène de Mérouville":86}],[87,{"Route 116":87,"Tunnel Mérazon":88,"Routes 105-106":89,"Myokara":2,"Grotte Granite":90,"Arène de Myokara":91}],[89,{"Routes 107-108":89,"Épave":92,"Route 109":93,"Poivressel":2,"Musée Océanographique":94,"Route 110":95,"Lavandia":2,"Arène de Lavandia":96}],[97,{"Route 117":97,"Vergazon":2,"Route 112":98,"Chemin Ardent":99,"Route 113":100,"Autéquia":2,"Sentier Sinuroc":101,"Vermilava":2,"Arène de Vermilava":102}],[103,{"Route 114":103,"Chutes Météore":104,"Autéquia":2,"Mont Chimnée":105}],[106,{"Désert de la Route 111":106,"Tour Mirage":107,"Lavandia":2,"New Lavandia":108,"Tunnel Mérazon":88,"Mérouville":2,"Devon SARL":109,"Route 104":84,"Clémenti-Ville":2,"Arène de Clémenti-Ville":110}],[111,{"Route 118":111,"Route 123":112,"Route 119":113,"Institut Météo":114,"Route 120":115,"Cimetronelle":2,"Arène de Cimetronelle":116}],[117,{"Route 121":117,"Parc Safari":118,"Nénucrique":2,"Route 122":119,"Mont Mémoria":120,"Sommet du Mont Mémoria":121,"Planque Aqua":122}],[119,{"Route 124":119,"Algatia":2,"Maison de Pierre Rochard":123,"Route 125":124,"Grotte Tréfonds":125,"Salle de glace":126,"Centre Spatial":127,"Arène d'Algatia":128}],[129,{"Planque Magma":129,"Route 128":130,"Fonds marins":131,"Caverne Fondmer":133,"Algatia":2}],[119,{"Route 126":119,"Grotte Origine":134,"Route 127":135,"Routes 129-131":136,"Pacifiville":2,"Routes 132-134":135,"Atalanopolis":2,"Arène d'Atalanopolis":137}],[2,{"Éternara":2,"Route Victoire":139}],[2,{"Ligue Pokémon":2,"Salle":140,"Salle 4":140}],[2,{"Ligue Pokémon":2,"Salle":141,"Salle 4":141}],[2,{"Ligue Pokémon":2,"Salle":142,"Salle 4":142}],[2,{"Ligue Pokémon":2,"Salle":143,"Salle 4":143}],[2,{"Ligue Pokémon":2,"Salle":144,"Salle 4":144}],[146,{"Lac Vérité":147,"Bonaugure":2,"Route 201":146,"Littorella":2,"Route 202":148,"Féli-Cité":2,"Route 203":149,"Entrée de Charbourg":150,"Charbourg":2,"Mine de Charbourg":151,"Musée Minier de Charbourg":152,"Arène de Charbourg":153}],[154,{"Route 204":154,"Floraville":2,"Pré de Floraville":155,"Route 205 (sud)":156,"Les Éoliennes":157,"Forêt Vestigion":158,"Vieux Château":159,"Télé du Vieux Château":159,"Route 205 (est)":156,"Vestigion":161,"Bâtiment Galaxie de Vestigion":160,"Arène de Vestigion":162}],[163,{"Route 206":163,"Grotte Revêche":164,"Route 207":165,"Mont Couronné":166,"Route 208":167,"Unionpolis":168,"Square Paisible":169,"Arène d'Unionpolis":170}],[171,{"Route 209":171,"Tour Perdue":172,"Tour Sacrée":173,"Bonville":2,"Ruines de Bonville":174,"Route 210 (sud)":175,"Route 215":176,"Voilaroc":177,"Arène de Voilaroc":178}],[180,{"Hangar Galaxie":179,"Route 214":180,"Tunnel du Ruinemaniac":181,"Hôtel Grand Lac":2,"Rive du Lac Courage":182,"Route 213":183,"Verchamps":2,"Grand Marais":184,"Route 212 (sud)":185,"Jardin Trophée":186,"Route 212 (nord)":187,"Arène de Verchamps":188}],[189,{"Route 210 (nord)":189,"Célestia":2,"Route 211":190,"Mont Couronné (Route 211)":166,"Route 218":191,"Joliberges":192,"Arène de Joliberges":193}],[194,{"Joliberges":2,"Rivage de l'Île de Fer":194,"Île de Fer":195,"Hôtel Grand Lac":2,"Lac Courage asséché":196,"Lac Vérité":147,"Bonaugure":2}],[166,{"Mont Couronné (Route 216)":166,"Route 216":197,"Route 217":198,"Frimapic":2,"Rive du Lac Savoir":199,"Lac Savoir":200,"Arène de Frimapic":201}],[2,{"Voilaroc":2,"QG Galaxie":202}],[166,{"Mont Couronné":166,"Mont Couronné enneigé":203,"Célestia":2,"Colonnes Lances":204,"Source Adieu":205,"Monde Distorsion":206}],[207,{"Littorella":2,"Route 219":207,"Chenal 220":208,"Route 221":209,"Hôtel Grand Lac":2,"Route 222":210,"Rivamar":2,"Arène de Rivamar":211}],[212,{"Chenal 223":212,"Ligue Pokémon":2,"Route Victoire":213}],[2,{"Ligue Pokémon":2,"Salle":214,"Salle 4":214}],[2,{"Ligue Pokémon":2,"Salle":215,"Salle 4":215}],[2,{"Ligue Pokémon":2,"Salle":216,"Salle 4":216}],[2,{"Ligue Pokémon":2,"Salle":217,"Salle 4":217}],[2,{"Ligue Pokémon":2,"Salle":218,"Salle 4":218}],[219,{"Aire de Combat":2,"Route 225":219,"Chenal 226":220,"Route 227":221,"Aire de Survie":2,"Route 228":222,"Mont Abrupt":223}],[42,{"Renouet":224,"Route 1":42,"Arabelle":225,"Route 2":1,"Ogoesse":226,"Vestiges du Rêve":227,"Arène d'Ogoesse":228}],[2,{"Route 3":2,"Veine Souterraine":229,"Route 3 (est)":156,"Maillard":230,"Arène de Maillard":231}],[2,{"Forêt d'Empoigne":2,"Forêt d'Empoigne (est)":232,"Pont Sagiciel":233,"Volucité":2,"Arène de Volucité":234}],[222,{"Route 4":222,"Désert Délassant":2,"Château Enfoui":236}],[222,{"Route 4 (nord)":222,"Méanville":2,"Route 16":87,"Route 5":3,"Arène de Méanville":238}],[239,{"Pont Yoneuve":239,"Port Yoneuve":2,"Hangar Frigorifique":240,"Arène de Port Yoneuve":241}],[2,{"Route 6":2,"Route 6 (nord)":103,"Grotte Électrolithe":242,"Grotte Parsemille":243,"Parsemille":2,"Arène de Parsemille":244}],[2,{"Route 7":2,"Tour des Cieux":245,"Route 7 (nord)":64,"Mont Foré":246,"Flocombe":2,"Arène de Flocombe":247}],[248,{"Tourbière Flocombe":248,"Route 8":83,"Flocombe":2,"Tour Dragospire":249}],[2,{"Route 9":2,"Route 9 (est)":148,"Janusia":2,"Arène de Janusia":250}],[165,{"Route 10":165,"Route Victoire":251}],[2,{"Ligue Pokémon":2,"Salle":252,"Salle 4":252}],[2,{"Ligue Pokémon":2,"Salle":253,"Salle 4":253}],[2,{"Ligue Pokémon":2,"Salle":254,"Salle 4":254}],[2,{"Ligue Pokémon":2,"Salle":255,"Salle 4":255}],[256,{"Palais de N":256}],[256,{"Palais de N":256}],[167,{"Janusia":2,"Route 11":167,"Pont du Hameau":2,"Route 12":146,"Route 13":84,"Vaguelone":2,"Baie Vaguelone":258,"Route 14":189,"Entrelasque":2,"Route 15":7,"Forêt Blanche":259,"Ville Noire":260,"Route 16":87,"Bois des Illusions":261,"Grotte Cyclopéenne":262}],[3,{"Bourg Croquis":263,"Quarellis":264,"Route 2":3,"Forêt de Neuvartault":265,"Route 3":7,"Route 22":11,"Neuvartault":2,"Arène de Neuvartault":266}],[7,{"Route 4":7,"Illumis":267,"Labo Platane":268,"Illumis (Avenue)":267,"Illumis (Tour Prismatique)":267}],[1,{"Route 5":1,"Fort-Vanitas":269,"Route 6":11,"Palais Chaydeuvre":2,"Route 7":1,"Cave Connecterre":271}],[1,{"Route 8":1,"Roche-sur-Gliffe":272,"Route 9":7,"Grotte Étincelante":273,"Relifac-le-Haut":274,"Arène de Relifac-le-Haut":275}],[276,{"Route 10":276,"Cromlac’h":2,"Route 11":1,"Grotte Miroitante":277,"Yantreizh":2,"Arène de Yantreizh":278}],[18,{"Tour Maîtrise":279,"Yantreizh":2,"Route 12":18,"Baie Azur":280,"Port Tempères":2,"Arène de Port Tempères":281}],[106,{"Route 13":106,"Illumis":267,"Route 13 (nord)":106,"Centrale de Kalos":2,"Illumis (Tour Prismatique)":267,"Arène d'Illumis":283}],[184,{"Route 14":184,"Romant-sous-Bois":2,"Usine de Poké Balls":284,"Arène de Romant-sous-Bois":285}],[19,{"Route 15":19,"Route 16":22,"Hôtel Désolation":286,"La Frescale":287,"Caverne Gelée":288,"Route 17":289,"Flusselles":2,"Arène de Flusselles":290}],[267,{"Illumis":267,"Labos Lysandre":267,"Cromlac’h":2,"Repaire Team Flare":291,"Repaire Team Flare (fond)":291}],[190,{"Route 18":190,"Mozheim":292,"Route 19":189,"Route 19 (ouest)":189,"Auffrac-les-Congères":2,"Arène d'Auffrac-les-Congères":293}],[294,{"Route 20":294,"Village Pokémon":2,"Route 21":42,"Route Victoire":296,"Route Victoire (sommet)":296}],[2,{"Ligue Pokémon":2,"Salle":297,"Salle 4":297}],[2,{"Ligue Pokémon":2,"Salle":298,"Salle 4":298}],[2,{"Ligue Pokémon":2,"Salle":299,"Salle 4":299}],[2,{"Ligue Pokémon":2,"Salle":300,"Salle 4":300}],[2,{"Ligue Pokémon":2,"Salle":301,"Salle du Maître":301}],[303,{"Batisques":2,"Maison de Combat":302,"Safari des Amis":303,"Grotte Coda":304,"Grotte Coda (fond)":304}]]};
+    const region = id => forms[id] || (id<=151?'kanto':id<=251?'johto':id<=386?'hoenn':id<=493?'sinnoh':id<=649?'unova':id<=721?'kalos':'');
+    const color = (id,reg) => colors[reg || region(id)] || '#57cdca';
+    const style = (id,reg) => ' style="--region:'+color(id,reg)+'"';
+    function top(id,reg=region(id),num=id) {
+      return '<span class="mc-top"><span>#'+esc(num)+'</span><span>'+esc(REGION[reg]||reg)+'</span></span>';
+    }
+    function scene(ch,place) {
+      const entry = chapters[ch], url = entry && paths[entry[1][place] ?? entry[0]];
+      return url ? ' class="mc-scene" style="--scene:url(/'+esc(url)+')"' : '';
+    }
+    function item(key,label) {
+      return '<span class="mc-item"><img loading="lazy" alt="" src="/assets/items/'+encodeURIComponent(key)+'.png">'+esc(label)+'</span>';
+    }
+    function gems(m) {
+      return (m.gems||[]).map(type=>'<img width="22" height="22" style="vertical-align:middle" alt="" src="'+esc(chrome.runtime.getURL('icons/gem-'+type+'.png'))+'">').join('');
+    }
+    return {region,color,style,top,scene,item,gems,mon:(id,shiny=false,cls='mc-inline')=>iconImg(id,cls,shiny)};
+  })();
+  const dexStats = {hp:'体力',atk:'攻击',def:'防御',spa:'特攻',spd:'特防',spe:'速度'};
+  const dexSorts = {auto:'异色未解锁优先',id:'图鉴编号',total:'种族值总和',...dexStats};
+  let dexOrder='auto', dexDesc=true, dexAbsent=false, nextAbsent=false;
+  function filterBtn(id,label,on,title='') {
+    return '<button type="button" class="mc-toggle" id="pcp-'+id+'" aria-pressed="'+!!on+'" title="'+esc(title||label)+'">'+label+'</button>';
+  }
+  function flip(btn) {
+    const on=btn.getAttribute('aria-pressed')!=='true';
+    btn.setAttribute('aria-pressed',String(on));
+    return on;
+  }
+  function dexValue(r,key) {
+    if(key==='total')return Object.keys(dexStats).reduce((n,k)=>n+(r.stats?.[k]||0),0);
+    return (key==='id'?r.num:r.stats?.[key])||0;
+  }
+  function dexFlag(label,lit,held,extra='') {
+    const flag=label==='普通'?'ball':'star';
+    const text=label+(lit?'已解锁':'未解锁')+extra+(held?' · 持有':' · 未持有');
+    return '<span role="img" title="'+esc(text)+'" aria-label="'+esc(text)+'" class="mc-badge '+flag+(lit?' lit':'')+(held?' held':'')+'">'+(flag==='star'?'✦':'')+'</span>';
+  }
+  // Render only what is near the scroll viewport. The button also works on
+  // browsers without IntersectionObserver. Replacing results removes stale observers.
+  const collectionObservers=new WeakMap();
+  function collection(wrap,rows,card,extra='') {
+    collectionObservers.get(wrap)?.disconnect();
+    if(!rows.length){wrap.innerHTML='<div class="pcp-empty">没有匹配的宝可梦</div>';return}
+    const grid=document.createElement('div'),next=document.createElement('button');
+    grid.className='mc-grid '+extra;
+    next.type='button';next.className='mc-more';
+    let n=0,observer;
+    const oldTop=wrap.scrollTop;
+    const initial=oldTop?Math.max(60,wrap.querySelectorAll('.mc-tile').length):60;
+    function append(size){
+      const end=Math.min(rows.length,n+size);
+      grid.insertAdjacentHTML('beforeend',rows.slice(n,end).map(card).join(''));
+      n=end;
+      if(n===rows.length){next.remove();observer?.disconnect()}
+      else next.textContent='继续加载 · '+n+' / '+rows.length;
+    }
+    next.onclick=()=>append(60);
+    wrap.replaceChildren(grid,next);
+    append(initial);
+    wrap.scrollTop=oldTop;
+    if(n<rows.length&&typeof IntersectionObserver==='function'){
+      observer=new IntersectionObserver(entries=>{
+        if(entries.some(e=>e.isIntersecting)&&next.isConnected)append(60);
+      },{root:wrap,rootMargin:'480px 0px'});
+      observer.observe(next);
+      collectionObservers.set(wrap,observer);
+    }
+  }
+  function dexTile(r) {
+    const value=dexOrder==='auto'||dexOrder==='id'?'':'<small>'+dexSorts[dexOrder]+' '+dexValue(r,dexOrder)+'</small>';
+    return '<div class="mc-tile mc-dex"'+tile.style(r.id,r.region)+'>'+
+      '<button type="button" data-mc-detail="'+r.id+'" aria-label="'+esc(r.name)+' 种族值与技能">'+
+      tile.top(r.id,r.region,r.num)+iconImg(r.id,'mc-art',!!r.heldShiny)+
+      '<span class="mc-name">'+monName(r)+'</span>'+value+'</button>'+
+      '<div class="mc-actions">'+dexFlag('普通',r.normal,r.held)+dexFlag('异色',r.shiny,r.heldShiny,r.shinySource?'（来自'+r.shinySource+'）':'')+
+      '<button type="button" class="pcp-dx-find" data-dx-find="'+esc(r.name)+'">找未来闪</button></div></div>';
+  }
+  function dexDetail(id) {
+    const r=dexState?.rows.find(x=>x.id===id);
+    if(!r)return;
+    const d=document.createElement('dialog');
+    d.className='mc-detail';
+    d.setAttribute('aria-label',r.name+' 种族值与技能');
+    d.style.setProperty('--region',tile.color(id,r.region));
+    const typeNames={normal:'一般',fighting:'格斗',flying:'飞行',poison:'毒',ground:'地面',rock:'岩石',bug:'虫',ghost:'幽灵',steel:'钢',fire:'火',water:'水',grass:'草',electric:'电',psychic:'超能力',ice:'冰',dragon:'龙',dark:'恶',fairy:'妖精'};
+    const flags=[r.legendary?'传说':r.mythical?'幻之':'',r.normal?'普通已解锁':'普通未解锁',r.held?'持有普通':'',r.shiny?'异色已解锁':'异色未解锁',r.heldShiny?'持有异色':'',r.shinySource?'异色记录来自'+r.shinySource:''].filter(Boolean);
+    const skills=(r.learn||[]).map(([lv,key,from])=>{
+      const m=dexState.moves?.[key]||{};
+      return '<tr><td>'+esc(lv)+'</td><td>'+esc(m.name||key)+(from&&from!==r.id?'<br><small>来自 '+esc(dexState.rows.find(o=>o.id===from)?.name||from)+'</small>':'')+'</td><td>'+esc(typeNames[m.type]||m.type||'—')+'</td><td>'+({phys:'物理',spec:'特殊',status:'变化'}[m.cat]||'—')+'</td><td>'+(m.power||'—')+'</td><td>'+(m.acc?m.acc+'%':'—')+'</td></tr>';
+    }).join('');
+    d.innerHTML='<header>'+iconImg(id,'mc-art',r.heldShiny)+'<div>'+tile.top(id,r.region,r.num)+'<b>'+monName(r)+'</b></div><button type="button" aria-label="关闭">×</button></header>'+
+      '<small>'+esc(flags.join(' · '))+'</small><h3>种族值 · '+dexValue(r,'total')+'</h3>'+
+      Object.entries(dexStats).map(([key,label])=>'<div class="mc-stat">'+label+'<meter min="0" max="255" value="'+dexValue(r,key)+'"></meter><b>'+dexValue(r,key)+'</b></div>').join('')+
+      '<h3>升级技能</h3>'+(skills?'<table><thead><tr><th>等级</th><th>技能</th><th>属性</th><th>类别</th><th>威力</th><th>命中</th></tr></thead><tbody>'+skills+'</tbody></table>':'暂无升级技能');
+    document.getElementById('pcp-panel').append(d);
+    d.querySelector('button').onclick=()=>d.close();
+    d.addEventListener('close',()=>d.remove(),{once:true});
+    d.showModal();
   }
   var UI_POS_KEY = 'pcp-ui-pos-v1';
   var uiPos = (function () {
@@ -553,7 +657,10 @@
       '  <div class="pcp-tools">',
       '    <input id="pcp-dx-search" type="text" placeholder="搜索宝可梦名 / 图鉴编号">',
       '    <select id="pcp-dx-region"><option value="">全部地区</option></select>',
-      '    <select id="pcp-dx-filter" title="排序与筛选"><option value="all" selected>全部（异色未解锁优先）</option><option value="missing">只看异色未解锁</option><option value="caught">只看已捕获</option><option value="shiny">只看异色已解锁</option></select>',
+      '    <select id="pcp-dx-filter" title="图鉴状态"><option value="all" selected>全部</option><option value="missing">只看异色未解锁</option><option value="caught">已捕获（普通）</option><option value="shiny">只看异色已解锁</option></select>',
+      filterBtn('dx-absent','已解锁但未拥有',dexAbsent,'已记录异色但没有对应的异色个体。选已捕获（普通）时筛普通个体'),
+      '<select id="pcp-dx-order" aria-label="图鉴排序">'+Object.entries(dexSorts).map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select>',
+      '<button type="button" id="pcp-dx-direction" hidden>降序 ↓</button>',
       '    <button id="pcp-dx-run" type="button">刷新图鉴</button>',
       '  </div>',
       '  <div class="pcp-progress" id="pcp-dx-status"></div>',
@@ -567,11 +674,11 @@
       '    <input id="pcp-search" type="text" placeholder="搜索精灵 / 地点">',
       '    <select id="pcp-rarity" title="按稀有度筛选"><option value="">全部稀有度</option><option value="common">普通</option><option value="uncommon">少见</option><option value="rare">稀有</option><option value="ultra">超稀有</option></select>',
       '    <div class="pcp-modes" id="pcp-modes"><button type="button" data-berry="0">无果</button><button type="button" data-berry="1" class="on">星桃果 ×2</button></div>',
-      '    <label title="只显示能真正抓到的闪光（排除不可抓和异色满仓转糖）"><input id="pcp-only" type="checkbox" checked> 只看可抓</label>',
-      '    <label title="勾选后显示本次闪光赶不上的节点"><input id="pcp-late" type="checkbox"> 显示赶不上</label>',
+      filterBtn('only','只看可抓',catchOnly,'只显示能真正抓到的闪光（排除不可抓和异色满仓转糖）'),
+      filterBtn('late','显示赶不上',showLate,'开启后显示本次闪光赶不上的节点'),
       '    <button id="pcp-run" type="button">计算</button>',
       '    <button id="pcp-target" type="button" title="按搜索结果查找未来的路闪">找未来闪</button>',
-      '    <label title="把每种天气都模拟一次；全天气结果是合成候选，不是真实天气预报"><input id="pcp-allwx" type="checkbox"' + (targetAllWeather ? ' checked' : '') + '> 所有天气</label>',
+      filterBtn('allwx','所有天气',targetAllWeather,'把每种天气都模拟一次；全天气结果是合成候选，不是真实天气预报'),
       '  </div>',
       '  <div id="pcp-tracking" hidden></div>',
       '  <div class="pcp-progress" id="pcp-progress"></div>',
@@ -723,19 +830,19 @@
       }
       renderTable();
     });
-    document.getElementById('pcp-only').addEventListener('change', function (e) {
-      catchOnly = e.target.checked;
+    document.getElementById('pcp-only').addEventListener('click', function (e) {
+      catchOnly = flip(e.currentTarget);
       renderTable();
     });
-    document.getElementById('pcp-late').addEventListener('change', function (e) {
-      showLate = e.target.checked;
+    document.getElementById('pcp-late').addEventListener('click', function (e) {
+      showLate = flip(e.currentTarget);
       renderTable();
     });
     document.getElementById('pcp-run').addEventListener('click', function () { compute(); });
     document.getElementById('pcp-target').addEventListener('click', function () { findTarget(); });
     var allWxBox = document.getElementById('pcp-allwx');
-    if (allWxBox) allWxBox.addEventListener('change', function () {
-      targetAllWeather = !!allWxBox.checked;
+    if (allWxBox) allWxBox.addEventListener('click', function () {
+      targetAllWeather = flip(allWxBox);
       try { localStorage.setItem('pcp-allwx-v1', targetAllWeather ? '1' : '0'); } catch (e) {}
       if (targetState || targetBusy) findTarget();
     });
@@ -746,14 +853,25 @@
     });
     document.getElementById('pcp-dx-filter').addEventListener('change', function (e) {
       dexFilter = e.target.value;
+      if(dexFilter==='missing'&&dexAbsent)dexAbsent=flip(document.getElementById('pcp-dx-absent'));
       renderDex();
     });
     document.getElementById('pcp-dx-region').addEventListener('change', function (e) {
       dexRegion = e.target.value;
       renderDex();
     });
+    const direction=document.getElementById('pcp-dx-direction');
+    document.getElementById('pcp-dx-absent').onclick=e=>{dexAbsent=flip(e.currentTarget); if(dexAbsent&&dexFilter==='missing'){dexFilter='all';document.getElementById('pcp-dx-filter').value='all'} renderDex()};
+    document.getElementById('pcp-dx-order').onchange=e=>{
+      dexOrder=e.target.value;
+      direction.hidden=dexOrder==='auto';
+      renderDex();
+    };
+    direction.onclick=()=>{dexDesc=!dexDesc; direction.textContent=dexDesc?'降序 ↓':'升序 ↑';renderDex()};
     var dxWrap = document.getElementById('pcp-dxwrap');
     if (dxWrap) dxWrap.addEventListener('click', function (e) {
+      const detail=e.target.closest('[data-mc-detail]');
+      if(detail)return dexDetail(+detail.dataset.mcDetail);
       var b = e.target.closest('[data-dx-find]');
       if (!b) return;
       var name = b.getAttribute('data-dx-find') || '';
@@ -800,7 +918,7 @@
     tsLegend.onclick=()=>{pbLegendOnly=!pbLegendOnly;applyPbFilter()};
     var tsWrapEl = document.getElementById('pcp-tswrap');
     if (tsWrapEl) tsWrapEl.addEventListener('click', function (e) {
-      var tr = e.target.closest('tr[data-pb-uid]');
+      var tr = e.target.closest('[data-pb-uid]');
       if (!tr) return;
       pbMonUid = tr.getAttribute('data-pb-uid') || '';
       if (!pbMonUid) return;
@@ -857,6 +975,8 @@
     var spWrap = document.getElementById('pcp-spwrap');
     if (spWrap) {
       spWrap.addEventListener('click', function (e) {
+        const sp=e.target.closest('[data-special]');
+        if(sp){const show=sp.getAttribute('aria-expanded')!=='true';sp.setAttribute('aria-expanded',String(show));sp.nextElementSibling.hidden=!show; return}
         var b = e.target.closest('[data-sp-name]');
         if (!b) return;
         var q = b.getAttribute('data-sp-name') || '';
@@ -892,21 +1012,22 @@
         renderTable();
         progress('已筛选：' + name);
       });
-      nextBoxEl.addEventListener('change', function (e) {
+      nextBoxEl.addEventListener('click', function (e) {
+        if(e.target.id==='pcp-next-absent'){nextAbsent=flip(e.target); renderNextBox();return}
         if (!e.target) return;
         if (e.target.id === 'pcp-next-catch') {
-          nextCatchOnly = !!e.target.checked;
+          nextCatchOnly = flip(e.target);
           try { localStorage.setItem('pcp-next-catch-v1', nextCatchOnly ? '1' : '0'); } catch (err) {}
           renderNextBox();
           return;
         }
         if (e.target.id === 'pcp-next-catchsort') {
-          nextCatchSort = !!e.target.checked;
+          nextCatchSort = flip(e.target);
           renderNextBox();
           return;
         }
         if (e.target.id !== 'pcp-next-rare') return;
-        nextRareOnly = !!e.target.checked;
+        nextRareOnly = flip(e.target);
         try { localStorage.setItem('pcp-next-rare-v1', nextRareOnly ? '1' : '0'); } catch (err) {}
         renderNextBox();
       });
@@ -1284,13 +1405,13 @@
     else if ((res.wild || []).some(function (s) { return s.daily; })) notes.push('<b>每日稀有刷新点</b><br>每天按巴黎日期轮换一个地点，只有当天轮到该地点才会出。');
     if (res.special && res.special.length) {
       notes.push('<b>特殊来源（定点/蛋/蜂蜜树本身不是普通路闪）</b><br>' + res.special.slice(0, 4).map(function (s) {
-        return '第' + s.num + '章 ' + esc(s.chapter) + ' · ' + esc(s.place) + '（' + kindText(s.kind) + (s.needs ? '，需 ' + esc(needsText(s.needs)) : '') + '）';
+        return '<span'+tile.scene(s.ch,s.placeRaw)+'>第' + s.num + '章 ' + esc(s.chapter) + ' · ' + esc(s.place) + '</span>（' + kindText(s.kind) + (s.needs ? '，需 ' + esc(needsText(s.needs)) : '') + '）';
       }).join('<br>') + (res.special.length > 4 ? '<br>…共 ' + res.special.length + ' 处' : ''));
     }
     if (res.wild && res.wild.length) {
       notes.push('<b>野生来源</b><br>' + res.wild.slice(0, 4).map(function (s) {
         var state = s.locked ? '未解锁：' + (s.quests || []).map(questText).join('、') : (s.daily ? '每日稀有刷新点（按巴黎日期轮换）' : ('天气/时段：' + (s.weights || []).join('/')));
-        return '第' + s.num + '章 ' + esc(s.chapter) + ' · ' + esc(s.place) + '（' + esc(state) + '）';
+        return '<span'+tile.scene(s.ch,s.placeRaw)+'>第' + s.num + '章 ' + esc(s.chapter) + ' · ' + esc(s.place) + '</span>（' + esc(state) + '）';
       }).join('<br>') + (res.wild.length > 4 ? '<br>…共 ' + res.wild.length + ' 处' : ''));
     }
     var allMatches = (res.matches || []).filter(function (m) {
@@ -1378,10 +1499,10 @@
         '<td class="k">#' + m.k + markButton(m, targetState, m.index < summary?.wildN) + '</td>' +
         '<td class="r" data-pcp-distance="' + m.dMin + '" data-pcp-max="' + m.dMax + '">' + esc(dTxt) + '</td>' +
         '<td class="r">' + esc(rTxt) + '</td>' +
-        '<td title="第' + (m.num || '') + '章 ' + esc(m.chapter) + '"><div class="ch-name">第' + (m.num || '') + '章 ' + esc(m.chapter) + '</div><small>' + esc(m.regionName || '') + '</small></td>' +
+        '<td'+tile.scene(m.ch,m.placeRaw)+' title="第' + (m.num || '') + '章 ' + esc(m.chapter) + '"><div class="ch-name">第' + (m.num || '') + '章 ' + esc(m.chapter) + '</div><small>' + esc(m.regionName || '') + '</small></td>' +
         '<td>' + esc(m.place) + (m.daily ? ' <i class="pcp-daily" title="每日稀有刷新点">每日</i>' : '') + eventTag(m) + '</td>' +
         '<td class="cond">' + condCell(m) + '</td>' +
-        '<td class="mon">' + monName(m) + ' <small>Lv.' + m.level + '</small></td>' +
+        '<td class="mon">' + iconImg(m.id,'mc-inline',true)+monName(m) + ' <small>Lv.' + m.level + '</small></td>' +
         '<td>' + catchCell(m) + '<br>' + nanabTag(m) + '</td>' +
         '</tr>';
     });
@@ -1399,7 +1520,7 @@
         '<div class="pcp-anylist">' + res.any.map(function (m) {
           var wx = (WEATHER_ICON[m.weather] || '') + (WEATHER_ZH[m.weather] || m.weather);
           var ph = (PHASE_ICON[m.phase] || '') + (m.phase === 'morning' ? '早晨' : m.phase === 'night' ? '夜晚' : '白天');
-          return '<span class="pcp-anyitem">' + esc(m.regionName + ' · 第' + m.num + '章 ' + m.chapter + ' · ' + m.place) + ' · ' + esc(wx) + ' · ' + esc(ph) + ' · #' + m.k + ' · ' + (isCatchable(m) ? '可抓' : '不可抓') + '</span>';
+          return '<span class="pcp-anyitem"><span'+tile.scene(m.ch,m.placeRaw)+'>'+iconImg(m.id,'mc-inline',true)+ esc(m.regionName + ' · 第' + m.num + '章 ' + m.chapter + ' · ' + m.place) + '</span> · ' + esc(wx) + ' · ' + esc(ph) + ' · #' + m.k + ' · ' + (isCatchable(m) ? '可抓' : '不可抓') + '</span>';
         }).join('') + '</div></details>';
     }
     wrap.innerHTML = srcHtml + head + body + '</tbody></table>' + anyHtml;
@@ -1690,9 +1811,9 @@
       var done = !!c.done;
       var locked = !!c.locked;
       return '<div class="pcp-sp-card' + (done ? ' done' : '') + '">' +
-        '<div class="pcp-sp-title">' + monName(c) +
+        '<button type="button" data-special aria-expanded="false" class="pcp-sp-title">'+iconImg(c.id,'mc-art',false)+monName(c)+
         '<small>' + (it.extra ? '<span class="pcp-sp-tag extra">稀有天气野生</span>' : '<span class="pcp-sp-tag">一次性定点</span>') +
-        (done ? '<span class="pcp-sp-done">已完成</span>' : (locked ? '<span class="pcp-sp-done">前置未完成</span>' : '')) + '</small></div>' +
+        (done ? '<span class="pcp-sp-done">已完成</span>' : (locked ? '<span class="pcp-sp-done">前置未完成</span>' : '')) + '</small></button><div hidden>' +
         '<div class="pcp-sp-meta">' + esc(meta.join(' · ')) + (cond ? ' · ' + esc(cond) : '') + '</div>' +
         (need ? '<div class="pcp-sp-need">' + esc(need) + '</div>' : '') +
         (c.text ? '<div class="pcp-sp-meta">' + esc(c.text) + '</div>' : '') +
@@ -1700,12 +1821,13 @@
           (locked ? '<div class="pcp-sp-wins"><span class="none">前置还没完成：' + esc(c.need || '先捕捉前置精灵') + '</span></div>' :
             '<div class="pcp-sp-wins">' + specialWindows(c) + '</div>' +
             (it.extra ? '<button class="pcp-sp-go" type="button" data-sp-name="' + esc(q) + '">找刷取窗口</button>' : ''))) +
-        '</div>';
+        '</div></div>';
     }).join('');
     if (foot) foot.textContent = '一次性定点只在首次满足条件时生成；错过不会重来。时间按设备本地时区显示（按游戏时段和天气推演），窗口是“开始–结束（不含结束分钟）”。';
   }
 
   function shinyDexOwned(id) {
+    if(summary?.shinyIds)return shinySet.has(+id);
     var d = saveData && saveData.dex && saveData.dex[id];
     return !!(d === true || (d && (d.shiny > 0 || d.s > 0)));
   }
@@ -1722,7 +1844,7 @@
       if (!timing.visible(r)) return;
       var cur = seen[r.id];
       if (!cur) {
-        cur = seen[r.id] = { id: r.id, name: r.name, finalName: r.finalName, finalRarity: r.finalRarity, count: 0, catchable: false, rate: null };
+        cur = seen[r.id] = { id: r.id, finalId:r.finalId, name: r.name, finalName: r.finalName, finalRarity: r.finalRarity, count: 0, catchable: false, rate: null };
         list.push(cur);
       }
       cur.count++;
@@ -1735,7 +1857,10 @@
       var k = x.finalRarity && x.finalRarity.key;
       return !x.finalRarity || k === 'rare' || k === 'uncommon';
     });
-    if (!list.length) { box.hidden = true; box.innerHTML = ''; return; }
+    if(nextAbsent){
+      const held=new Set(summary?.heldShiny||saveData?.mons?.filter(m=>m.shiny&&!m.lent).map(m=>m.id));
+      list=list.filter(x=>shinyDexOwned(x.id)&&!held.has(+x.id));
+    }
     function rank(x) {
       var k = x.finalRarity && x.finalRarity.key;
       return k === 'unique' ? 5 : k === 'legendary' ? 4 : k === 'rare' ? 3 : k === 'uncommon' ? 2 : 1;
@@ -1758,16 +1883,15 @@
       var same = !x.finalName || x.finalName === x.name;
       var lock = !shinyDexOwned(x.id) ? '<span class="pcp-next-lock">未解锁</span>' : '';
       return '<button type="button" class="pcp-next-btn" data-next-name="' + esc(x.name) + '" title="下次闪光可能刷到 ' + esc(x.name) + (same ? '' : '（最终形态 ' + esc(label) + '）') + '；点击只看它的刷取地点">' +
-        monName({ id: x.id, rarity: x.finalRarity }, label) +
+        iconImg(x.id,'mc-inline',true)+(same||!x.finalId?'':'→'+iconImg(x.finalId,'mc-inline',true))+monName({ id: x.id, rarity: x.finalRarity }, label) +
         (same ? '' : ' <small>' + esc(x.name) + '</small>') + lock + '</button>';
     }).join('');
     var note = '按异色图鉴排序：未解锁的排前面；再按捕捉率从低到高（可关闭）、超稀有、稀有度和名称排序。右侧标“未解锁”的还没有异色图鉴。';
     box.classList.toggle('min', !!nextMin);
     box.innerHTML = '<div class="pcp-next-head"><b>下次闪光可刷取</b><span>' + list.length + ' 种精灵</span>' +
-      '<span class="pcp-next-filters">' +
-      '<label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input id="pcp-next-catch" type="checkbox"' + (nextCatchOnly ? ' checked' : '') + '> 只看可抓</label>' +
-      '<label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input id="pcp-next-rare" type="checkbox"' + (nextRareOnly ? ' checked' : '') + '> 只看稀有/少见最终形态</label></span>' +
-      '<label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input id="pcp-next-catchsort" type="checkbox"' + (nextCatchSort ? ' checked' : '') + '> 捕捉率从低到高</label>' +
+      '<span class="pcp-next-filters">'+filterBtn('next-absent','已解锁但未拥有',nextAbsent,'按实际遇到的异色形态筛选')+
+      filterBtn('next-catch','只看可抓',nextCatchOnly)+filterBtn('next-rare','只看稀有/少见最终形态',nextRareOnly)+
+      filterBtn('next-catchsort','捕捉率从低到高',nextCatchSort)+'</span>'+
       '<button type="button" class="pcp-next-min" id="pcp-next-min" title="' + (nextMin ? '展开下次闪光可刷取' : '收起下次闪光可刷取') + '">' + (nextMin ? '展开' : '收起') + '</button></div>' +
       '<div class="pcp-next-body">' +
       '<div class="pcp-next-btns">' + btns + '</div>' +
@@ -1917,31 +2041,16 @@
     if (dexFilter === 'missing') list = list.filter(function (r) { return !r.shiny; });
     else if (dexFilter === 'caught') list = list.filter(function (r) { return r.normal; });
     else if (dexFilter === 'shiny') list = list.filter(function (r) { return r.shiny; });
-    list.sort(function (a, b) {
-      if (dexFilter === 'missing' || dexFilter === 'all') return (a.shiny === b.shiny ? 0 : (a.shiny ? 1 : -1)) || a.id - b.id;
-      return a.id - b.id;
+    if(dexAbsent) list=list.filter(r=>dexFilter==='caught'?r.normal&&!r.held:r.shiny&&!r.heldShiny);
+    list.sort((a,b)=>{
+      const diff=dexOrder==='auto'?Number(a.shiny)-Number(b.shiny):(dexValue(a,dexOrder)-dexValue(b,dexOrder))*(dexDesc?-1:1);
+      return diff||a.id-b.id;
     });
-    var shown = list.slice(0, 900);
-    var head = '<table class="pcp-table pcp-dex-table"><colgroup><col style="width:42px"><col style="width:52px"><col><col style="width:62px"><col style="width:54px"><col style="width:58px"></colgroup><thead><tr><th></th><th>编号</th><th>名称</th><th>地区</th><th>普通</th><th>异色</th></tr></thead><tbody>';
-    var body = shown.map(function (r) {
-      var num = r.num && r.num !== r.id ? '#' + r.num + ' / ' + r.id : '#' + (r.num || r.id);
-      var reg = REGION[r.region] || r.region || '—';
-      return '<tr class="' + (r.shiny ? '' : 'dx-missing') + '">' +
-        '<td class="icon">' + (iconFor(r.id, false) ? iconImg(r.id, 'dx-icon', false) : '') + '</td>' +
-        '<td>' + esc(num) + '</td>' +
-        '<td>' + monName(r) + (r.legendary ? ' <small>传说</small>' : r.mythical ? ' <small>幻之</small>' : '') +
-          ' <button type="button" class="pcp-dx-find" data-dx-find="' + esc(r.name) + '">找未来闪</button></td>' +
-        '<td>' + esc(reg) + '</td>' +
-        '<td>' + (r.normal ? '<span class="dx-ok">✓</span>' : '<small>未捕获</small>') + '</td>' +
-        '<td class="dx-shiny">' + (r.shiny ? '★ 已解锁' : '未解锁') +
-          (r.shinySource ? '<br><small>来自' + esc(r.shinySource) + '</small>' : '') + '</td>' +
-        '</tr>';
-    }).join('');
-    wrap.innerHTML = head + body + '</tbody></table>' + (list.length > shown.length ? '<div class="pcp-empty">还有 ' + (list.length - shown.length) + ' 条，用搜索/地区缩小范围。</div>' : '');
+    collection(wrap,list,dexTile);
     var foot = document.getElementById('pcp-dxfoot');
     if (foot) {
       foot.textContent = '全图鉴 ' + dexState.total + ' · 已捕获 ' + dexState.caught + ' · 异色记录（按形态） ' + dexState.shiny +
-        ' · 当前显示 ' + list.length + ' 条' + (dexRegion ? '（' + (REGION[dexRegion] || dexRegion) + '）' : '');
+        ' · 符合筛选 ' + list.length + ' 条' + (dexRegion ? '（' + (REGION[dexRegion] || dexRegion) + '）' : '');
     }
   }
 
@@ -1958,7 +2067,7 @@
       var pctText = pct > 0 ? '+' + (Math.round(pct * 10) / 10) + '%' : '0%';
       var needText = b.step >= b.steps ? '已满' : '距下一档 ' + b.need + ' 只';
       var bar = Math.max(0, Math.min(100, b.all ? (b.n / b.all) * 100 : 0));
-      html += '<div class="pcp-dx-bonus-card' + (b.step >= b.steps ? ' max' : '') + (dexRegion === r.key ? ' on' : '') + '" data-dx-card="' + esc(r.key) + '" title="点一下只看这个地区，再点取消">' +
+      html += '<div class="pcp-dx-bonus-card' + (b.step >= b.steps ? ' max' : '') + (dexRegion === r.key ? ' on' : '') + '"'+tile.style(0,r.key)+' data-dx-card="' + esc(r.key) + '" title="点一下只看这个地区，再点取消">' +
         '<div class="nm">' + esc(REGION[r.key] || r.key) + '</div>' +
         '<div class="cnt">' + b.n + ' / ' + b.all + '</div>' +
         '<div class="bonus">' + pctText + ' 异色加成</div>' +
@@ -2068,25 +2177,20 @@
     var filtered = pbFilteredRows();
     var wrap = document.getElementById('pcp-tswrap');
     if (wrap) {
-      var head = '<table class="pcp-table"><colgroup><col style="width:42px"><col><col style="width:84px"><col style="width:100px"><col style="width:96px"></colgroup><thead><tr><th></th><th>宝可梦</th><th>当前性格</th><th>命中</th><th>正面培养</th></tr></thead><tbody>';
-      var body = filtered.map(function (r) {
-        var hit = r.current ? '已达成' : (r.hit ? '第 ' + r.hit.step + ' 颗彩虹' : '200 颗内未命中');
-        return '<tr data-pb-uid="' + esc(r.uid) + '" style="cursor:pointer">' +
-          '<td>' + (iconFor(r.id, !!r.shiny) ? iconImg(r.id, 'dx-icon', !!r.shiny) : '') + '</td>' +
-          '<td>' + monName(r) + (r.shiny ? ' ★' : '') + '<br><small>' + paintNature(esc(r.tasteText)) + '</small></td>' +
-          '<td>' + esc(r.nature || '未喂') + '</td>' +
-          '<td>' + esc(hit) + '</td>' +
-          '<td>' + (r.best ? paintNature(esc(pbPlanText(r.best))) : '—') + '</td>' +
-          '</tr>';
-      }).join('');
-      if (!body) body = '<tr><td colspan="5"><div class="pcp-empty">没有匹配的宝可梦</div></td></tr>';
-      wrap.innerHTML = head + body + '</tbody></table>';
+      collection(wrap,filtered,r=>
+        '<button type="button" data-pb-uid="'+esc(r.uid)+'" aria-pressed="'+(pbMonUid===r.uid)+'" class="mc-tile"'+tile.style(r.id)+'>'+
+        tile.top(r.id)+iconImg(r.id,'mc-art',!!r.shiny)+'<span class="mc-name">'+monName(r)+(r.shiny?' ★':'')+'</span>'+
+        '<small>'+paintNature(esc(r.tasteText||r.nature||'未喂'))+'</small>'+
+        '<span class="mc-hit'+(r.current?' good':'')+'">'+(r.current?'当前命中':'当前未命中')+'</span>'+
+        '<small>'+(r.hit?'第 '+r.hit.step+' 颗彩虹 · '+esc(r.hit.nature):'200 颗内未命中')+'</small>'+
+        (r.best?'<small>培养 · '+paintNature(esc(pbPlanText(r.best)))+'</small>':'')+'</button>'
+      ,'mc-natures');
     }
     var foot = document.getElementById('pcp-tsfoot');
     if (foot) {
       var total = (pokeblockState.counts && pokeblockState.counts.mons) || 0;
       var shown = filtered.length;
-      foot.textContent = (shown === total ? '共 ' : '显示 ' + shown + ' / 共 ') + total + ' 只，已喂方块 ' + ((pokeblockState.counts && pokeblockState.counts.valid) || 0) + ' 只；命中 = 未来第几颗彩虹方块抽到目标性格；点击一行看详情。';
+      foot.textContent = (shown === total ? '共 ' : '显示 ' + shown + ' / 共 ') + total + ' 只，已喂方块 ' + ((pokeblockState.counts && pokeblockState.counts.valid) || 0) + ' 只 · 点卡片查看彩虹方块命中与培养方案。';
     }
     renderPokeblockDetail();
   }
@@ -2182,10 +2286,10 @@
       var title = '最近窗口（' + condText(r) + '）' + fmtWindow(r.start, r.end) + (late ? '；本次闪光只剩 ' + distNow + ' 次，赶不上这个节点' : (planMeta ? '；等倒计时到 ' + rTxt + ' 再进本章' : '')) + (r.evo ? '；该等级可进化，实际有概率是进化型（捕获率更低）' : '');
       return '<tr class="' + (late ? 'late' : '') + '" title="' + esc(title) + '">' +
         '<td class="r">' + esc(rTxt) + markButton({...r, index:planMeta.index, k:1}, planMeta, late || stale) + '</td>' +
-        '<td><div class="ch-name">第' + (r.num || '') + '章 ' + esc(r.chapter) + '</div><small>' + esc(r.regionName || '') + '</small></td>' +
+        '<td'+tile.scene(r.ch,r.placeRaw)+'><div class="ch-name">第' + (r.num || '') + '章 ' + esc(r.chapter) + '</div><small>' + esc(r.regionName || '') + '</small></td>' +
         '<td>' + esc(r.place) + eventTag(r) + '</td>' +
         '<td class="cond">' + condCell(r) + '</td>' +
-        '<td class="mon">' + monName(r) + ' <small>Lv.' + r.level + (r.evo ? ' · 可进化' : '') + '</small></td>' +
+        '<td class="mon">' + iconImg(r.id,'mc-inline',true)+monName(r) + ' <small>Lv.' + r.level + (r.evo ? ' · 可进化' : '') + '</small></td>' +
         '<td>' + catchTxt + '<br>' + nanabTag(r) + '</td>' +
         '</tr>';
     }).join('');

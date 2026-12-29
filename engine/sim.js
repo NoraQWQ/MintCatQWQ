@@ -119,9 +119,24 @@
     const begin='try{for(;!I.next().done;){if(h>f&&(f=h,de.onPrize))';
     const end='if(pt<1/0&&Fn.now()>=pt)return!1}return n.S.stats.awayMs';
     if(src.includes(begin)&&src.includes(end)){
-      src=src.replace(begin,'let pcpBatch=128,pcpCount=ua.captures.length;'+begin)
-        .replace(end,'if(pt<1/0&&(ua.captures.length!==pcpCount||!--pcpBatch))return!1}return n.S.stats.awayMs');
+      // Stop at the first activity boundary, even if no capture was added.
+      src=src.replace(begin,'let pcpBatch=128,pcpCount=ua.captures.length;const pcpActivity=()=>n.S.adv?.tower||n.S.adv?.event?.raid||n.S.adv?.zone,pcpStart=pcpActivity();'+begin)
+        .replace(end,'if(pt<1/0&&(ua.captures.length!==pcpCount||pcpStart!==pcpActivity()||!--pcpBatch))return!1}return n.S.stats.awayMs');
     }
+    // Only the isolated simulator uses this source. Avoid serializing full
+    // snapshots to its disposable in-memory store after every checkpoint.
+    src=src.replace('Ct=!Tt(l),Ct||(We=Date.now())','Ct=!1,We=Date.now()');
+    // On this build curHp is min(hp, maxHp), with missing hp meaning full.
+    // Only the sign matters when picking living tower members. Cache the
+    // unique-species filter until a slot, its form or the run changes.
+    src=src.replace('x=()=>{const St=J();return He(St?.mons||[]).filter(la=>d(la,St.floor))}',[
+      'x=(()=>{let box,ids,slots,unique;return ()=>{const run=J(),mons=run?.mons||[];',
+      'if(box!==mons||ids.length!==mons.length||mons.some((m,i)=>m!==slots[i]||m.id!==ids[i])){',
+      'box=mons;slots=mons.slice();ids=mons.map(m=>m.id);unique=He(mons)}',
+      'return unique.filter(m=>d(m,run.floor))}})()'
+    ].join(''))
+    .replace('Oa=x().filter(Fa=>i().curHp(Fa)>0),wa=Oa.filter','Oa=x().filter(Fa=>Fa.hp==null||Fa.hp>0),wa=Oa.filter')
+    .replace('X=()=>x().filter(St=>i().curHp(St)>0).length','X=()=>x().filter(St=>St.hp==null||St.hp>0).length');
     const family='function Ga(o,z){const Pe=It(z||o.reg,o.shiny);';
     if(!src.includes(family)||!src.includes('Sn=()=>[...l.mons,...fn().mons.map(o=>o.mon),...me()]')||!src.includes('q=Ua,K=o=>'))return src;
     const scan=`

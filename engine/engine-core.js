@@ -117,6 +117,8 @@
         }
         out = {
           ok: true, wildN: wildN, shinyNow: shinyNow, names: names,
+          shinyIds: [...getRuntime().shinyDexIndex(ns, G.S.dex||{}).keys()],
+          heldShiny: G.ownedMons().filter(m=>m.shiny&&!m.lent).map(m=>m.id),
           index: I, distance: I == null ? null : I - wildN + 1,
           berryIndex: IB, berryDistance: IB == null ? null : IB - wildN + 1,
           berryRate: berryRate, berryMult: berryMult, berryActive: berryActive,
@@ -1200,6 +1202,8 @@
             shiny: { step: step, steps: SD_STEPS, per: per, bonus: step * per, need: Math.max(0, need), n: n, all: ids.length, max: SD_MAX }
           };
         });
+        const held=new Set(), heldShiny=new Set();
+        for(const m of G.ownedMons())if(!m.lent)(m.shiny?heldShiny:held).add(+m.id);
         var rows = Object.keys(G.DEX || {}).map(Number).filter(function (id) { return id > 0; })
           .sort(function (a, b) { return a - b; })
           .map(function (id) {
@@ -1209,7 +1213,8 @@
               if (id >= regions[i].dex[0] && id <= regions[i].dex[1]) { reg = regions[i].key; break; }
             }
             return {
-              id: id, name: zh(id), num: Number(base.num) || id, region: reg || '',
+              id: id, name: zh(id), num: Number(base.num) || id, region: G.regionOfDex?.(id)||reg||'',
+              stats:base.stats, learn:base.learnAll||base.learn||[], held:held.has(id), heldShiny:heldShiny.has(id),
               rarity: (typeof rarityOf === 'function' ? rarityOf(ns, id) : null),
               normal: !!(e === true || (e && (e.caught > 0 || e.n > 0))),
               shiny: shiny.has(id),
@@ -1220,6 +1225,10 @@
           });
         out = {
           ok: true, rows: rows, regions: regions,
+          moves:Object.fromEntries(Object.entries(ns.MOVES||{}).map(([k,m])=>[k,{
+            name:m.name,type:m.type,cat:m.cat,power:Math.round((G.movePower?.(k)??m.power??0)*10)/10,
+            acc:Math.round((G.moveAcc?.(k)??m.acc??100)*10)/10
+          }])),
           total: rows.length,
           caught: rows.filter(function (r) { return r.normal; }).length,
           // The overall form count matches the home card. A variant that

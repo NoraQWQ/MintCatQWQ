@@ -64,13 +64,14 @@
     dialog.id='pcp-news';dialog.setAttribute('aria-labelledby','pcp-news-title');
     dialog.innerHTML='<div class="news-top"><span>薄荷猫QWQ</span><b></b><button type="button" aria-label="关闭更新公告">×</button></div>'+
       '<h2 id="pcp-news-title">更新公告</h2>'+
-      '<section><strong>同步游戏 v0.6.354 规则</strong><p>内置本地规则与中文语言包已同步至官网 v0.6.354，修复地下通道带好友借用宝可梦时沙盒模拟漏算 1 只主力、导致计划层数大幅偏低的问题。</p></section>'+
-      '<section><strong>地下通道核对与缓存补齐</strong><p>地下通道规划缓存与出发核对新增地区异色图鉴加成、借用异色加成及禁技能跟踪；图鉴异色档位升级后会及时提示重算，并在核对卡片中标明原因。</p></section>'+
-      '<section><strong>离线预测本地直用</strong><p>离线预测内置基准同步到当前线上版本，核对通过后直接命中本机规则与快速路径，无需重复下载大脚本。更新后请刷新游戏页。</p></section>'+
+      '<section><strong>图鉴和路闪</strong><p>点图鉴卡片看种族值和技能，支持总和或单项升降序。亮标表示已解锁，光圈表示仍持有。「已解锁但未拥有」默认筛异色，图鉴选择「已捕获（普通）」可筛普通。</p></section>'+
+      '<section><strong>培育屋和特殊相遇</strong><p>不用放亲本也能试算刺刺耳皮丘。闪光目标按闪光皮卡丘亲代计算，已有果效和排队蛋计入序号。点特殊宝可梦图标展开刷取时间。</p></section>'+
+      '<section><strong>队伍和进阶</strong><p>性格、家族 +1、交换和精英改用卡片。精英一键组队默认同步禁技能，可先取消勾选。进阶和路闪增加图标与章节背景。</p></section>'+
+      '<section><strong>离线预测</strong><p>减少对战塔重复筛队，修正对战塔和糖果工厂结束时间偏晚的问题。预测供参考，实际以游戏结算为准。</p></section>'+
       '<small>作者 NoraQWQ · 以后点击插件顶部的版本号，可以再次查看公告。</small>'+
       '<button type="button" class="news-ok" autofocus>我知道了</button>';
     dialog.querySelector('b').textContent='v'+version;
-    const icons=['geode-mega','rare-candy','icon48'];
+    const icons=['icon48','mystery-egg','rare-candy','geode-legendary'];
     dialog.querySelectorAll('section').forEach((row,i)=>row.prepend(itemImage(icons[i])));
     panel.append(dialog);
     let seen=false;

@@ -95,8 +95,9 @@
       const {rows,rates,next,special:s} = d;
       const parent=p=>p?('第 '+(p.position||'?')+' 位 '+(p.shiny?'★':'')+p.name):'—';
       $('egg-status').textContent='下一枚 k='+next+' · 靛莓果 '+d.stock+' 颗 · 剩余果效 '+d.fed+' 枚'+
-        (d.queued?' · '+d.queued+' 枚待入栏先占序号，入栏后请复核':'')+(d.reason?' · '+d.reason+'，仅试算闪光':'');
-      const tip=s.reason||(s.next?'第 '+s.next+' 枚（k='+s.k+'） · '+parent(s.parent):'未来 10,000 枚内未命中');
+        (d.queued?' · '+d.queued+' 枚待入栏先占序号，入栏后请复核':'')+(d.reason?' · '+d.reason+'，下表仅试算闪光':'');
+      const position=n=>n?'第 '+n.toLocaleString()+' 颗蛋':'未来 '+s.limit?.toLocaleString()+' 颗内未命中';
+      const tip=s.reason||('刺刺耳皮丘 · '+position(s.next));
       const names=['普通','普通＋果','闪光','闪光＋果'];
       const heads=names.map((v,i)=>'<th>'+v+'<small>'+(d.mixed?'随地区':pct(rates[i]))+'</small></th>').join('');
       const stats=names.map((v,i)=>{
@@ -106,7 +107,8 @@
       const html=rows.map((r,i)=>'<tr'+(r.spike?' class="pg-spike"':i?'':' class="pg-now"')+'><th>'+(i+1)+'<small>k='+r.k+'</small></th><td>'+
         esc(r.queued?'排队蛋':parent(r.parent))+(r.spike?'<b> 刺刺耳</b>':'')+'</td>'+
         r.hits.map(hit=>hit?'<td class="pg-hit">★ 闪</td>':'<td>普</td>').join('')+'</tr>').join('');
-      $('egg-body').innerHTML='<div class="pg-pick"><b>刺刺耳皮丘</b><strong>'+esc(tip)+'</strong>'+
+      $('egg-body').innerHTML='<div class="pg-pick"><b>'+iconImg(25,'mc-inline',false)+'固定皮卡丘亲代 · 关都</b><strong>'+iconImg(17201,'mc-inline',false)+esc(tip)+'</strong>'+
+        (s.reason?'':'<strong>'+iconImg(17201,'mc-inline',true)+'闪光刺刺耳皮丘 · '+position(s.shiny)+'</strong><span>闪光目标按闪光皮卡丘亲代计算</span><small>从下颗蛋起算，含排队占位，仅计已有果效。无需放亲本即可试算，实际产蛋仍需满足游戏条件。</small>')+
         (s.stock.length||s.owned?'<span>'+esc([s.stock.length?'现有蛋位 '+s.stock.join('、'):'',s.owned?'已持有，再孵出会转家族经验':''].filter(Boolean).join(' · '))+'</span>':'')+'</div>'+
         '<div class="pg-metrics">'+stats+'</div><p class="pg-note">位置按当前培育屋顺序，★ 表示闪光亲本。四列为亲本和靛莓果组合试算，排队蛋不由亲本产出。实际以服务器判定为准。</p>'+
         '<div class="egg-list"><table><thead><tr><th>第几枚</th><th>亲本位置</th>'+heads+'</tr></thead><tbody>'+html+'</tbody></table></div>';
@@ -233,6 +235,9 @@
     }
     function showStart() {
       const actual = $('start').value==='actual', m = mon();
+      const picker=$('mon');
+      picker.previousElementSibling?.matches('.mc-inline')&&picker.previousElementSibling.remove();
+      if(m)picker.insertAdjacentHTML('beforebegin',iconImg(m.id,'mc-inline',!!m.shiny));
       $('level-wrap').hidden = actual;
       $('start-note').textContent = actual && m ? m.rank + '阶 Lv.' + m.level + ' · 已有 ' + fmt(m.xp) + ' XP' : '';
     }
@@ -252,7 +257,7 @@
       const items = [...data.candies,{key:'rare',stock:data.rare}];
       $('candies').innerHTML = items.map((c,i) => {
         const name = c.xp ? candyName[c.key] || c.name : '神奇';
-        return '<label>' + esc(name) + '<input aria-label="' + esc(name) + '糖果数量" id="pg-c' + i +
+        return '<label>' + globalThis.PCPTiles.item(c.xp?c.key:'rare-candy',name) + '<input aria-label="' + esc(name) + '糖果数量" id="pg-c' + i +
           '" type="number" min="0" max="10000000" value="' + (zero?0:c.stock) + '"><small>' +
           (c.xp ? fmt(c.xp) + ' XP' : '升 1 级') + '</small></label>';
       }).join('');
@@ -262,7 +267,7 @@
       const controls = [...$('candies').querySelectorAll('input')];
       const rare = controls.pop().valueAsNumber;
       const count = controls.reduce((s,c)=>s+c.valueAsNumber,0);
-      $('stock-label').textContent = '糖果预算 · 经验糖果 ' + (count||0) + ' 颗 · 神奇糖果 ' + (rare||0) + ' 颗';
+      $('stock-label').innerHTML='糖果预算 · '+globalThis.PCPTiles.item('exp-candy-big','经验糖果')+' '+(count||0)+' 颗 · '+globalThis.PCPTiles.item('rare-candy','神奇糖果')+' '+(rare||0)+' 颗';
     }
     function invalidate() {
       clearTimeout(timer);
@@ -281,9 +286,9 @@
       const rare = $('c'+stock.length).valueAsNumber;
       const plan = training.calculate(data,start,{...flags,perKO,stock,rare});
       const noCandy = training.calculate(data,start,{...flags,perKO,stock:stock.map(()=>0),rare:0});
-      const candy = used => used.map((n,i)=>n ? esc(candyName[data.candies[i].key] || data.candies[i].name) +
+      const candy = used => used.map((n,i)=>n ? globalThis.PCPTiles.item(data.candies[i].key,candyName[data.candies[i].key] || data.candies[i].name) +
         '×' + fmt(n) : '').filter(Boolean).join('、');
-      const title = r ? esc(label(r)) : '按实测经验估算';
+      const title = r ? '<span'+globalThis.PCPTiles.scene(r.ch)+'>'+esc(label(r))+'</span>' : '按实测经验估算';
       const cap = start.cap<100 && plan.raw ? '<div class="pg-warn">当前上限 Lv.' + start.cap + '，需推进剧情解锁 Lv.100。以下按当前地区经验曲线预估，换区后请重算。</div>' : '';
       const stages=training.stagesFor(data,start,0);
       const rows=plan.rows.map((row,i)=>{
@@ -293,12 +298,12 @@
         const cutoff=Math.max(0,s.need[row.end]-row.fixed);
         const path=[];
         path.push('<b>对战</b> '+(row.hits?'从 Lv.'+row.from+' 刷到 '+target+progress+'（约 '+fmt(row.hits)+' 次击倒）':'跳过'));
-        path.push('<b>固定经验糖</b> '+(fixed?target+' 时使用 '+fixed+'，到 Lv.'+row.end+' · 共 '+fmt(row.fixed)+' XP':'本阶不使用'));
-        path.push('<b>神奇糖果</b> '+(row.rare?'从 Lv.'+row.end+' 开始逐颗吃 '+row.rare+' 颗，升到 Lv.100':'本阶不使用'));
-        path.push('<strong>'+(row.rank<5?'满级后使用 '+(row.rank+1)+' 颗升阶宝石，回到 Lv.5':'5 阶满级，完成')+'</strong>');
+        path.push('<b>'+globalThis.PCPTiles.item('exp-candy-big','固定经验糖')+'</b> '+(fixed?target+' 时使用 '+fixed+'，到 Lv.'+row.end+' · 共 '+fmt(row.fixed)+' XP':'本阶不使用'));
+        path.push('<b>'+globalThis.PCPTiles.item('rare-candy','神奇糖果')+'</b> '+(row.rare?'从 Lv.'+row.end+' 开始逐颗吃 '+row.rare+' 颗，升到 Lv.100':'本阶不使用'));
+        path.push('<strong>'+(row.rank<5?'满级后使用 '+(row.rank+1)+' 颗'+globalThis.PCPTiles.gems(current)+'升阶宝石，回到 Lv.5':'5 阶满级，完成')+'</strong>');
         return '<article class="hub-route"><strong>'+h+'　Lv.'+row.from+' → 100</strong><p>'+path.join('</p><p>')+'</p><small>本阶尚需 '+fmt(row.raw)+' XP，先从对战和伙伴累计至少 '+fmt(cutoff)+' XP。伙伴预计贡献 '+fmt(row.bonus)+' XP。</small></article>';
       }).join('');
-      const alt = ranking.slice(0,5).map(route=>'<tr><td>' + esc(label(route)) + '</td><td>' +
+      const alt = ranking.slice(0,5).map(route=>'<tr><td'+globalThis.PCPTiles.scene(route.ch)+'>' + esc(label(route)) + '</td><td>' +
         fmt(route.perKO) + '</td><td>' + fmt(route.perLap) + '</td></tr>').join('');
       const buddy = flags.buddy ? (r ? '伙伴 ×' + data.buddyMult + '，' : '') + '高等级每 ' + start.goal + ' 次击倒追加一次奖励，已按升级后的等级逐次计入。' : '未计入伙伴倍率和累计击倒奖励。';
       const extra = !r ? '手填值按实际单只经验使用，不再叠乘出战和伙伴倍率。请勿把累计奖励算进手填值。' :
@@ -308,7 +313,7 @@
         (r ? ' · 约 ' + fmt(Math.ceil(plan.hits*r.battles/r.foes)) + ' 场 / ' + fmt(Math.ceil(plan.hits/r.foes)) + ' 轮' : '') +
         '<br>比不用糖果少 ' + fmt(noCandy.hits-plan.hits) + ' 次击倒</span></div>' +
         '<p>总需求 ' + fmt(plan.raw) + ' XP · 累计伙伴奖励约 ' + fmt(plan.bonus) + ' XP</p>' +
-        '<p>预计用糖 ' + (candy(plan.used) || '无经验糖果') + ' · 神奇×' + fmt(plan.rare) + '</p>' +
+        '<p>预计用糖 ' + (candy(plan.used) || '无经验糖果') + ' · '+globalThis.PCPTiles.item('rare-candy','神奇')+'×' + fmt(plan.rare) + '</p>' +
         '<div class="pg-note">先对战，再用经验糖果，最后逐级用神奇糖果。击倒数按均值估算，实际以等级和本级经验为准，升阶会清空经验。</div>' +
         '<h3>各阶用糖时机</h3>'+rows+
         '<div class="pg-note">' + extra + buddy + '按当前预算比较分配方案，优先减少击倒数。未计入获取升阶宝石的时间。</div>' +

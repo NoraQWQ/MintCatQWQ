@@ -99,10 +99,10 @@
         const btn=el('button');
         btn.type='button';btn.dataset.dex=String(id);
         btn.setAttribute('aria-pressed',String(pick?.[0]===id));
-        btn.append(iconOf(id,shiny.checked),el('strong',name),el('small',labels[idx]+' · #'+id));
+        tradeCard(btn,id);btn.append(iconOf(id,shiny.checked),el('strong',name),el('small',labels[idx]));
         if(id===pick?.[0])fragment.prepend(btn);else fragment.append(btn);
       }
-      results.replaceChildren(fragment);results.scrollTop=0;
+      results.classList.add('mc-grid');results.replaceChildren(fragment);results.scrollTop=0;
       if(oldTier!==focusTier||oldWant!==want)void refresh(true,false);
     }
     results.onclick=e=>{
@@ -115,6 +115,11 @@
     query.oncompositionend=()=>search();
     target.onchange=()=>choose(Number(target.value),focusTier);
 
+    function tradeCard(node,id){
+      node.classList.add('mc-tile');
+      node.style.setProperty('--region',globalThis.PCPTiles.color(id));
+      node.insertAdjacentHTML('afterbegin',globalThis.PCPTiles.top(id));
+    }
     function iconOf(id,sh){
       const out=el('span',null,'pcp-swap-icon');out.innerHTML=icon(id,'pcp-swap-mon',sh);return out;
     }
@@ -130,12 +135,13 @@
       rankBody.append(el('p',labels[rankTab]+' · '+n+' 个目标 · '+filtered.length+' 种挂出方','pcp-swap-note'));
       if(!sources)rankBody.append(el('small','野生索引暂不可用，列出全部种类。'));
       else if(!filtered.length)rankBody.append(el('small','未找到匹配的挂出方，试试取消筛选。'));
+      const grid=el('div',null,'mc-grid');rankBody.append(grid);
       for(const p of filtered.slice(0,rankLimit)){
         const line=el('div',null,'hub-rank'),info=el('div'),jump=el('button','找闪');
-        info.append(el('strong',p.name+(p.owned?' · 已有':'')),el('small','可匹配 '+p.certain+' / '+p.total+'　#'+p.id));
+        info.append(el('strong',p.name+(p.owned?' · 已有':'')),el('small','可匹配 '+p.certain+' / '+p.total));
         if(sources?.[p.id])info.append(el('small',sources[p.id]));
         jump.onclick=()=>find(p.name);
-        line.append(el('b',p.no),iconOf(p.id,sh),info,el('b',rate(p.chance),'pcp-swap-ok'),jump);rankBody.append(line);
+        tradeCard(line,p.id);line.append(el('b','第 '+p.no+' 名'),iconOf(p.id,sh),info,el('b',rate(p.chance),'pcp-swap-ok'),jump);grid.append(line);
       }
       if(filtered.length>rankLimit){const more=el('button','再看 16 种');more.onclick=()=>{rankLimit+=16;renderRank()};rankBody.append(more)}
     }
@@ -164,6 +170,7 @@
       const show=rows.filter(m=>(!$('safe').checked||m.chance===1)&&matches(m.id,m.name,filter));
       list.replaceChildren();
       if(!show.length){if(rows.length)list.append(el('div','没有符合筛选条件的候选。','pcp-swap-note'));return}
+      const grid=el('div',null,'mc-grid');list.append(grid);
       for(const r of show.slice(0,limit)){
         const line=el('div',null,'pcp-swap-row'),bio=el('div'),result=el('div',null,'pcp-swap-result');
         bio.append(el('strong',(r.shiny?'✦ ':'')+r.name+'　Lv.'+r.level+(r.rank?' · '+r.rank+' 阶':'')));
@@ -172,7 +179,7 @@
         const ok=r.chance===1,fail=r.chance===0;
         const chance=r.short?'余额不足':rate(r.chance);
         result.append(el('strong',chance,ok&&!r.short?'pcp-swap-ok':fail?'pcp-swap-bad':'pcp-swap-warn'),el('div',r.chance==null?'规则未识别':r.demand!=null?['无需求','低需求','有需求','高需求'][r.demand]+(r.delay?' · 均约 '+mins(r.delay)+' 分钟':''):fail?'超过时限':mins(r.min)+'–'+mins(r.high)+' 分钟','pcp-swap-note'));
-        line.append(iconOf(r.id,r.shiny),bio,result);list.append(line);
+        tradeCard(line,r.id);line.append(iconOf(r.id,r.shiny),bio,result);grid.append(line);
       }
       if(show.length>limit){
         const more=el('button','再看 '+Math.min(20,show.length-limit)+' 只');more.type='button';
@@ -198,6 +205,7 @@
       current.firstChild.textContent+='　'+(shiny.checked?'异色':'普通')+' '+active.length+' 笔';
       current.append(el('div','全部栏位 '+occupied+' / '+cap+' · 读取游戏挂单后自动更新','pcp-swap-note'));
       if(!active.length)current.append(el('div','暂无'+(shiny.checked?'异色':'普通')+'挂单。'+(occupied?'切换上方开关可查看另一种挂单。':'发布后将显示是否预计成功及结算时间。'),'pcp-swap-note'));
+      const posted=el('div',null,'mc-grid');if(active.length)current.append(posted);
       for(const e of active){
         const item=el('div',null,'pcp-swap-row'),bio=el('div'),right=el('div',null,'pcp-swap-result');
         const [state,label,when,reason]=({
@@ -214,7 +222,7 @@
         bio.append(el('strong',(e.shiny?'✦ ':'')+e.give+' → '+e.want));
         if(when)bio.append(el('div',(e.due?'已到结算时间 · ':e.kind==='return'?'预计到期 ':e.rounds!=null?'推算匹配 ':'预计结算 ')+clock(when),'pcp-swap-note'));
         right.append(el('strong',label,state));
-        item.append(iconOf(e.id,e.shiny),bio,right,el('div',e.rounds!=null?(e.kind==='return'?'预计 '+e.rounds+' 轮均未匹配，期满退回。':'预计第 '+e.rounds+' 轮匹配。'+reason):reason,'pcp-swap-reason'));current.append(item);
+        tradeCard(item,e.id);item.append(iconOf(e.id,e.shiny),bio,right,el('div',e.rounds!=null?(e.kind==='return'?'预计 '+e.rounds+' 轮均未匹配，期满退回。':'预计第 '+e.rounds+' 轮匹配。'+reason):reason,'pcp-swap-reason'));posted.append(item);
       }
       if(shiny.checked&&left.length)current.append(el('div','今日异色剩余额度　'+left.map((x,i)=>['常见','少见','稀有'][i]+' '+x+(booked[i]?'（待结算 '+booked[i]+'）':'')).join(' · '),'pcp-swap-quota'));
       if(data.unavailable){target.disabled=true;summary.append(el('div',data.unavailable,'pcp-swap-note'));$('explain').textContent=data.unavailable;return}
