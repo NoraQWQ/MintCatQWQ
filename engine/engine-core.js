@@ -1202,6 +1202,31 @@
             shiny: { step: step, steps: SD_STEPS, per: per, bonus: step * per, need: Math.max(0, need), n: n, all: ids.length, max: SD_MAX }
           };
         });
+        // Match the game's non-boss dex. Status moves need an implemented
+        // effect. Sort on effective power, not the displayed multi-hit label.
+        const moves=Object.create(null), blocked=new Set(ns.CONFIG?.MOVE_BLACKLIST||[]);
+        for(const [key,m] of Object.entries(ns.MOVES||{})){
+          if(blocked.has(key))continue;
+          const power=G.movePower?.(key)??m.power??0, effect=ns.STATUS?.MOVES?.[key];
+          if(power<=0&&!effect)continue;
+          const cap=effect?(ns.STATUS.capOf?.(key)??100):100;
+          moves[key]={
+            name:m.name, type:m.type, cat:power<=0?'status':m.cat==='phys'?'phys':'spec',
+            power, label:power>0?(G.powerLabel?.(key)??String(power)):'—',
+            acc:power<=0?Math.min(m.acc||effect[1],cap):Math.round(G.moveAcc?.(key)??m.acc??100),
+            fx:effect?.[0], chance:effect&&Math.min(effect[1],cap)
+          };
+        }
+        function movesOf(base){
+          const learned=[], seen=new Set();
+          for(const [level,key,from] of G.learnAllOf?.(base)||base.learnAll||base.learn||[]){
+            if(!moves[key]||seen.has(key))continue;
+            seen.add(key);
+            const evo=level===0;
+            learned.push([evo?(G.PREVO?.[from]?.level||0):level,key,from,evo]);
+          }
+          return learned.sort((a,b)=>a[0]-b[0]||moves[b[1]].power-moves[a[1]].power);
+        }
         const held=new Set(), heldShiny=new Set();
         for(const m of G.ownedMons())if(!m.lent)(m.shiny?heldShiny:held).add(+m.id);
         var rows = Object.keys(G.DEX || {}).map(Number).filter(function (id) { return id > 0; })
@@ -1214,7 +1239,7 @@
             }
             return {
               id: id, name: zh(id), num: Number(base.num) || id, region: G.regionOfDex?.(id)||reg||'',
-              stats:base.stats, learn:base.learnAll||base.learn||[], held:held.has(id), heldShiny:heldShiny.has(id),
+              stats:base.stats, learn:movesOf(base), held:held.has(id), heldShiny:heldShiny.has(id),
               rarity: (typeof rarityOf === 'function' ? rarityOf(ns, id) : null),
               normal: !!(e === true || (e && (e.caught > 0 || e.n > 0))),
               shiny: shiny.has(id),
@@ -1225,10 +1250,7 @@
           });
         out = {
           ok: true, rows: rows, regions: regions,
-          moves:Object.fromEntries(Object.entries(ns.MOVES||{}).map(([k,m])=>[k,{
-            name:m.name,type:m.type,cat:m.cat,power:Math.round((G.movePower?.(k)??m.power??0)*10)/10,
-            acc:Math.round((G.moveAcc?.(k)??m.acc??100)*10)/10
-          }])),
+          moves,
           total: rows.length,
           caught: rows.filter(function (r) { return r.normal; }).length,
           // The overall form count matches the home card. A variant that

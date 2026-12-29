@@ -307,9 +307,9 @@
     return (key==='id'?r.num:r.stats?.[key])||0;
   }
   function dexFlag(label,lit,held,extra='') {
-    const flag=label==='普通'?'ball':'star';
+    const flag=label==='普通'?'mc-ball':'mc-spark';
     const text=label+(lit?'已解锁':'未解锁')+extra+(held?' · 持有':' · 未持有');
-    return '<span role="img" title="'+esc(text)+'" aria-label="'+esc(text)+'" class="mc-badge '+flag+(lit?' lit':'')+(held?' held':'')+'">'+(flag==='star'?'✦':'')+'</span>';
+    return '<span role="img" title="'+esc(text)+'" aria-label="'+esc(text)+'" class="mc-badge '+flag+(lit?' lit':'')+(held?' held':'')+'">'+(flag==='mc-spark'?'<svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M10 0Q12 8 20 10Q12 12 10 20Q8 12 0 10Q8 8 10 0Z"/></svg>':'')+'</span>';
   }
   // Render only what is near the scroll viewport. The button also works on
   // browsers without IntersectionObserver. Replacing results removes stale observers.
@@ -360,14 +360,19 @@
     d.style.setProperty('--region',tile.color(id,r.region));
     const typeNames={normal:'一般',fighting:'格斗',flying:'飞行',poison:'毒',ground:'地面',rock:'岩石',bug:'虫',ghost:'幽灵',steel:'钢',fire:'火',water:'水',grass:'草',electric:'电',psychic:'超能力',ice:'冰',dragon:'龙',dark:'恶',fairy:'妖精'};
     const flags=[r.legendary?'传说':r.mythical?'幻之':'',r.normal?'普通已解锁':'普通未解锁',r.held?'持有普通':'',r.shiny?'异色已解锁':'异色未解锁',r.heldShiny?'持有异色':'',r.shinySource?'异色记录来自'+r.shinySource:''].filter(Boolean);
-    const skills=(r.learn||[]).map(([lv,key,from])=>{
-      const m=dexState.moves?.[key]||{};
-      return '<tr><td>'+esc(lv)+'</td><td>'+esc(m.name||key)+(from&&from!==r.id?'<br><small>来自 '+esc(dexState.rows.find(o=>o.id===from)?.name||from)+'</small>':'')+'</td><td>'+esc(typeNames[m.type]||m.type||'—')+'</td><td>'+({phys:'物理',spec:'特殊',status:'变化'}[m.cat]||'—')+'</td><td>'+(m.power||'—')+'</td><td>'+(m.acc?m.acc+'%':'—')+'</td></tr>';
+    const effects={burn:'灼伤',paralysis:'麻痹',poison:'中毒',sleep:'睡眠',freeze:'冰冻',confusion:'混乱',tri:'灼伤、麻痹或冰冻'};
+    const skills=r.learn.map(([lv,key,from,evo])=>{
+      const m=dexState.moves[key];
+      const source=from&&from!==r.id?'来自 '+(dexState.rows.find(o=>o.id===from)?.name||from):'';
+      const origin=[source,evo?'进化时':''].filter(Boolean).join(' · ');
+      const effect=m.fx?(effects[m.fx]||m.fx)+(m.cat==='status'?'':' '+m.chance+'%'):'';
+      const note=[origin,effect].filter(Boolean).map(t=>'<small>'+esc(t)+'</small>').join('');
+      return '<tr><td>'+esc(evo&&!lv?'进化':lv)+'</td><td>'+esc(m.name||key)+note+'</td><td>'+esc(typeNames[m.type]||m.type||'—')+'</td><td>'+({phys:'物理',spec:'特殊',status:'变化'}[m.cat])+'</td><td>'+esc(m.label)+'</td><td>'+esc(m.acc)+'%</td></tr>';
     }).join('');
     d.innerHTML='<header>'+iconImg(id,'mc-art',r.heldShiny)+'<div>'+tile.top(id,r.region,r.num)+'<b>'+monName(r)+'</b></div><button type="button" aria-label="关闭">×</button></header>'+
       '<small>'+esc(flags.join(' · '))+'</small><h3>种族值 · '+dexValue(r,'total')+'</h3>'+
       Object.entries(dexStats).map(([key,label])=>'<div class="mc-stat">'+label+'<meter min="0" max="255" value="'+dexValue(r,key)+'"></meter><b>'+dexValue(r,key)+'</b></div>').join('')+
-      '<h3>升级技能</h3>'+(skills?'<table><thead><tr><th>等级</th><th>技能</th><th>属性</th><th>类别</th><th>威力</th><th>命中</th></tr></thead><tbody>'+skills+'</tbody></table>':'暂无升级技能');
+      '<h3>可用技能 · '+r.learn.length+'</h3>'+(skills?'<table><thead><tr><th>等级</th><th>技能</th><th>属性</th><th>类别</th><th>威力</th><th>命中</th></tr></thead><tbody>'+skills+'</tbody></table>':'暂无可用技能');
     document.getElementById('pcp-panel').append(d);
     d.querySelector('button').onclick=()=>d.close();
     d.addEventListener('close',()=>d.remove(),{once:true});

@@ -64,14 +64,12 @@
     dialog.id='pcp-news';dialog.setAttribute('aria-labelledby','pcp-news-title');
     dialog.innerHTML='<div class="news-top"><span>薄荷猫QWQ</span><b></b><button type="button" aria-label="关闭更新公告">×</button></div>'+
       '<h2 id="pcp-news-title">更新公告</h2>'+
-      '<section><strong>图鉴和路闪</strong><p>点图鉴卡片看种族值和技能，支持总和或单项升降序。亮标表示已解锁，光圈表示仍持有。「已解锁但未拥有」默认筛异色，图鉴选择「已捕获（普通）」可筛普通。</p></section>'+
-      '<section><strong>培育屋和特殊相遇</strong><p>不用放亲本也能试算刺刺耳皮丘。闪光目标按闪光皮卡丘亲代计算，已有果效和排队蛋计入序号。点特殊宝可梦图标展开刷取时间。</p></section>'+
-      '<section><strong>队伍和进阶</strong><p>性格、家族 +1、交换和精英改用卡片。精英一键组队默认同步禁技能，可先取消勾选。进阶和路闪增加图标与章节背景。</p></section>'+
-      '<section><strong>离线预测</strong><p>减少对战塔重复筛队，修正对战塔和糖果工厂结束时间偏晚的问题。预测供参考，实际以游戏结算为准。</p></section>'+
+      '<section><strong>图鉴标记</strong><p>异色星和红白球现在一样大。亮起表示已解锁，青色光圈表示持有普通个体，金色光圈表示持有异色个体。</p></section>'+
+      '<section><strong>图鉴技能</strong><p>点开图鉴卡片查看游戏支持的招式。已过滤禁用招式和未生效的变化技能，保留电磁波等有效招式，按游戏显示命中率、异常效果和连击威力。</p></section>'+
       '<small>作者 NoraQWQ · 以后点击插件顶部的版本号，可以再次查看公告。</small>'+
       '<button type="button" class="news-ok" autofocus>我知道了</button>';
     dialog.querySelector('b').textContent='v'+version;
-    const icons=['icon48','mystery-egg','rare-candy','geode-legendary'];
+    const icons=['icon48','rare-candy'];
     dialog.querySelectorAll('section').forEach((row,i)=>row.prepend(itemImage(icons[i])));
     panel.append(dialog);
     let seen=false;
