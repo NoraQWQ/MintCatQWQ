@@ -288,7 +288,7 @@
       const noCandy = training.calculate(data,start,{...flags,perKO,stock:stock.map(()=>0),rare:0});
       const candy = used => used.map((n,i)=>n ? globalThis.PCPTiles.item(data.candies[i].key,candyName[data.candies[i].key] || data.candies[i].name) +
         '×' + fmt(n) : '').filter(Boolean).join('、');
-      const title = r ? '<span'+globalThis.PCPTiles.scene(r.ch)+'>'+esc(label(r))+'</span>' : '按实测经验估算';
+      const title = r ? esc(label(r)) : '按实测经验估算';
       const cap = start.cap<100 && plan.raw ? '<div class="pg-warn">当前上限 Lv.' + start.cap + '，需推进剧情解锁 Lv.100。以下按当前地区经验曲线预估，换区后请重算。</div>' : '';
       const stages=training.stagesFor(data,start,0);
       const rows=plan.rows.map((row,i)=>{
@@ -303,12 +303,12 @@
         path.push('<strong>'+(row.rank<5?'满级后使用 '+(row.rank+1)+' 颗'+globalThis.PCPTiles.gems(current)+'升阶宝石，回到 Lv.5':'5 阶满级，完成')+'</strong>');
         return '<article class="hub-route"><strong>'+h+'　Lv.'+row.from+' → 100</strong><p>'+path.join('</p><p>')+'</p><small>本阶尚需 '+fmt(row.raw)+' XP，先从对战和伙伴累计至少 '+fmt(cutoff)+' XP。伙伴预计贡献 '+fmt(row.bonus)+' XP。</small></article>';
       }).join('');
-      const alt = ranking.slice(0,5).map(route=>'<tr><td'+globalThis.PCPTiles.scene(route.ch)+'>' + esc(label(route)) + '</td><td>' +
+      const alt = ranking.slice(0,5).map(route=>'<tr'+globalThis.PCPTiles.scene(route.ch)+'><td>' + esc(label(route)) + '</td><td>' +
         fmt(route.perKO) + '</td><td>' + fmt(route.perLap) + '</td></tr>').join('');
       const buddy = flags.buddy ? (r ? '伙伴 ×' + data.buddyMult + '，' : '') + '高等级每 ' + start.goal + ' 次击倒追加一次奖励，已按升级后的等级逐次计入。' : '未计入伙伴倍率和累计击倒奖励。';
       const extra = !r ? '手填值按实际单只经验使用，不再叠乘出战和伙伴倍率。请勿把累计奖励算进手填值。' :
         (flags.active ? '按全程出战 ×' + data.activeMult : '按全程在队未出战') + (flags.buff ? '，经验加成持续 ×' + data.buff : '') + '。';
-      $('results').innerHTML = cap + '<div class="pg-pick"><b>' + title + '</b><strong>约 ' + fmt(plan.hits) + ' 次击倒</strong>' +
+      $('results').innerHTML = cap + '<div'+globalThis.PCPTiles.scene(r?.ch,null,'pg-pick')+'><b>' + title + '</b><strong>约 ' + fmt(plan.hits) + ' 次击倒</strong>' +
         '<span>平均 ' + fmt(perKO) + ' XP / 只' +
         (r ? ' · 约 ' + fmt(Math.ceil(plan.hits*r.battles/r.foes)) + ' 场 / ' + fmt(Math.ceil(plan.hits/r.foes)) + ' 轮' : '') +
         '<br>比不用糖果少 ' + fmt(noCandy.hits-plan.hits) + ' 次击倒</span></div>' +

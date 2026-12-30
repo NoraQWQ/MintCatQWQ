@@ -207,6 +207,12 @@ function createMineSolver(){
     node.pending=null;
   }
   function optimize(input,opts={}){
+    const it=search(input,opts);
+    let next=it.next();
+    while(!next.done)next=it.next();
+    return next.value;
+  }
+  function* search(input,opts={}){
     const start=performance.now(),model=prepare(input),{trips,one}=model;
     // Expected geode counts use the same integer denominator as the solver.
     // Opening k+f geodes contributes the first k hits and fraction f of the next.
@@ -309,13 +315,18 @@ function createMineSolver(){
       }
       opts.progress?.({states,ready:!!best.steps.length,lower:scaled(project(best.score)).slice(0,2),upper:scaled(project(rootCap)).slice(0,2)});
     }
-    const check=()=>{
+    let sliceAt=clock();
+    const check=(canYield=false)=>{
       if((++ops&63)!==1)return;
       const now=clock();
       if(now>=endTime||opts.cancel?.())throw stop;
       if(now-progressAt>150){
         update();
         progressAt=now;
+      }
+      if(canYield&&now-sliceAt>=60){
+        sliceAt=now;
+        return true;
       }
     };
     function seed(path,node=model.initial){
@@ -342,7 +353,7 @@ function createMineSolver(){
     if(input.warm)seed(input.warm);
     // Try a complete schedule first, keeping each original bay order while
     // changing one lineup. This is a warm start, never an optimality test.
-    function improve(){
+    function* improve(){
       if(!input.unlimited||!input.seed?.length)return;
       let path=input.seed;
       for(let pass=0;pass<2;pass++){
@@ -354,7 +365,7 @@ function createMineSolver(){
           for(const slot of slots(model,prefix,check)){
             if(slot.b!==path[i].bay)continue;
             for(const [j,row] of trips[i].rows.entries()){
-              check();
+              if(check(true))yield;
               const c=choice(model,prefix,slot,row,j);
               if(!c)continue;
               const child=advance(model,prefix,c);
@@ -369,6 +380,7 @@ function createMineSolver(){
       }
     }
     update();
+    opts.onPauseReport?.(()=>report(true));
     // At the final dispatch the bay is chosen before the draw. Once its
     // theme is known, the best legal lineup and start can differ per theme.
     // Earlier dispatches reserve the union of each template's team members.
@@ -377,12 +389,12 @@ function createMineSolver(){
       const choices=[];
       materialize(model,node);
       for(const slot of slots(model,node,check)){
-        check();
+        if(check(true))yield;
         if(last&&!pref){
           const row=[];
           for(const t of slot.ts){
             for(const a of trip.byTheme[t]){
-              check();
+              if(check(true))yield;
               if(!(a.mask&node.used)&&slot.at+a.ms<=model.limit){row[t]=a;break}
             }
           }
@@ -392,7 +404,7 @@ function createMineSolver(){
         }
         const duplicate=new Set();
         for(let j=0;j<trip.rows.length;j++){
-          check();
+          if(check(true))yield;
           const row=trip.rows[j],c=choice(model,node,slot,row,j);
           if(!c)continue;
           const key=c.ids.join(',');
@@ -401,12 +413,12 @@ function createMineSolver(){
         }
       }
       if(!last)for(const c of choices){
-        check();c.cap=bound(c.score,i+1,node.used|c.mask);
+        if(check(true))yield;c.cap=bound(c.score,i+1,node.used|c.mask);
       }
       choices.sort((a,b)=>compare(b.cap||b.score,a.cap||a.score)||compare(b.score,a.score));
       for(const c of choices)yield advance(model,node,c);
     }
-    function explore(node){
+    function* explore(node){
       accept(node);
       const i=node.steps.length;
       if(i===trips.length)return;
@@ -422,10 +434,11 @@ function createMineSolver(){
         seen.set(key,node.score);
       }
       for(const child of branches(node)){
-        check();explore(child);
+        if(!child||check(true))yield;
+        if(child)yield* explore(child);
       }
     }
-    try{improve();explore(model.initial)}catch(e){if(e!==stop)throw e;interrupted=true}
+    try{yield* improve();yield* explore(model.initial)}catch(e){if(e!==stop)throw e;interrupted=true}
     return report(interrupted);
     function report(interrupted){
     // Derive visible follow-up themes only for the returned schedule.
@@ -459,7 +472,7 @@ function createMineSolver(){
       value:low.map(String),bound:high.map(String)};
     }
   }
-  return {evaluate,optimize,prepare,collect,roll};
+  return {evaluate,optimize,search,prepare,collect,roll};
 }
 if(typeof module==='object'&&module.exports)module.exports=createMineSolver();
 else globalThis.createMineSolver=createMineSolver;

@@ -56,6 +56,7 @@ function pair(e){
      const cb=ugSbPending.get(m.simReply);
      if(cb&&m.proofProgress&&ugJob){
        const p=m.proofProgress;
+       if(p.paused){await holdPlan(ugJob,p.result);return}
        ugJob.ready=!!p.ready;
        const tied=p.lower[0]===p.upper[0];
      if(ugJob.scope.goal!=='supreme'){ugJob.stage='验证偏好收益 · 已搜索 '+p.states+' 个状态';return}
@@ -66,7 +67,7 @@ function pair(e){
      if(cb){ugSbPending.delete(m.simReply);cb(m)}return;
    }
    const {id,op,day}=m;
-   if(!['status','stop','daily','trade','benchmark','finish','dailyBoss','friends','cloudState','monNames','towerEggs','spriteMeta'].includes(op))return;
+   if(!['status','stop','daily','trade','benchmark','pause','resume','dailyBoss','friends','cloudState','monNames','towerEggs','spriteMeta'].includes(op))return;
    let data;
    try {
      if(!nativeReady())throw Error('等待游戏载入，请刷新游戏页后再试。');
@@ -90,7 +91,23 @@ function pair(e){
         if(op==="friends"){port.postMessage({id,data:await friendsInfo(m)});return}
         monitor();
         if(op==='benchmark'){port.postMessage({id,data:ugResults.daily?.benchmark||null});return}
-        if(op==='finish'&&ugJob?.ready)port.postMessage({finishProof:true});
+        if(op==='pause'&&ugJob?.scope.verify==='sample'&&!ugJob.paused&&!ugJob.pausing){
+          ugJob.pausing=true;
+          if(ugJob.verifying)port.postMessage({proofControl:'pause'});
+          else await holdPlan(ugJob);
+        }
+        if(op==='resume'&&ugJob?.paused){
+          const job=ugJob;
+          if(!job.valid()){
+            notice='队员、派遣状态或游戏日已变，已保留暂停方案，请重新规划。';
+            stopSearch(job);
+          }else{
+            job.startedAt+=Date.now()-job.paused;
+            job.paused=0;job.pausing=false;notice='';
+            if(job.verifying)port.postMessage({proofControl:'resume'});
+            job.release?.();job.gate=job.release=null;
+          }
+        }
         if(op==='dailyBoss'){
           const a=m.mode==='bloc'?NS.BlocBoss:NS.CandyRun;
           if(!a||a.isLocal?.())throw Error('请手动选择今日目标');
@@ -101,7 +118,7 @@ function pair(e){
           port.postMessage({id,data:{day:String(d.day),type:String(d.type||''),boss:Number(d.boss)||0,taste:String(d.taste||'')}});
           return;
         }
-        if(op==='stop'&&ugJob){ugJob.stop=true;port.postMessage({cancelProof:true})}
+        if(op==='stop'&&ugJob){notice=ugJob.preview?'已结束验证，保留当前方案。':'已停止计算。';stopSearch(ugJob)}
         const scanDepth=clampScan(m.scanDepth);
         const quality=[-1,0,1,2,3,4].includes(m.quality)?m.quality:4;
         const type=[...new Set(String(m.type||'').split(',').filter(x=>Object.hasOwn(NS.TYPES||{},x)))].sort().join(',');
@@ -111,7 +128,7 @@ function pair(e){
         const scope={scanDepth,scanTrips,quality,type,until,verify,stamp:JSON.stringify([quality,type,scanDepth,until,verify])};
         scope.goal=m.goal==='supreme'?'supreme':quality===-1&&!type?'balanced':'pick';scope.stamp+=scope.goal;
         if(op==='daily'&&ugOpen()){
-          void startSearch(op,scope);
+          void startSearch(op,{...scope,tomorrow:m.tomorrow===true});
         }
         data=snapshot(typeof day==='string'?day:'',scope,m.force!==false||op!=='status');
 
@@ -153,6 +170,25 @@ window.addEventListener('message',pair);
       best, deepest, starts, miles: U.miles || {},
       bayCount: Math.max(C.SLOTS + extra, slots.length, ...slots.map((s) => (Number.isInteger(s.bay) ? s.bay : -1) + 1)),
     };
+  }
+  function nextDay(st){
+    if(!st||st.left!==0)return null;
+    const reset=NS.Underground.dayEnds(NS.Game.time());
+    const day=NS.Underground.dayKey(reset), deadline=NS.Underground.dayEnds(reset);
+    if(!Number.isFinite(reset)||day===st.day||!(deadline>reset))return null;
+    // All previous teams must be collected before the first new departure.
+    let anchor=reset;
+    const known=new Set(NS.Game.S.mons.map(m=>m.uid)),returning=[];
+    for(const slot of st.slots){
+      if(!NS.Underground.progress(slot)?.done){
+        if(!Number.isFinite(slot.end))return null;
+        anchor=Math.max(anchor,slot.end);
+      }
+      for(const m of slot.mons||[])if(m?.uid&&!m.lent&&!known.has(m.uid)){
+        known.add(m.uid);returning.push(m);
+      }
+    }
+    return {...st,day,reset,deadline,anchor,returning,used:{},sent:0,left:st.perDay};
   }
   const ugTheme = (key) => UGC().THEMES.find((x) => x.key === key) || null;
   // Each bay with its expedition and the tunnel its next one gets when that is known: the game draws again a free bay's
@@ -236,7 +272,7 @@ window.addEventListener('message',pair);
   function ugLoans(st){
     const G=NS.Game,friends=NS.Cloud?.friends,fl=G.S.fl||{},offers=new Map();
     if(!NS.FriendLend||!Array.isArray(friends?.list)||!G.regionDone('sinnoh'))return [];
-    const busy=new Set(st.slots.flatMap(s=>s.team||[]));
+    const busy=new Set(st.reset?[]:st.slots.flatMap(s=>s.team||[]));
     const sbCap=Math.round((NS.CONFIG.SHINY_DEX?.MAX||0)*100);
     for(const f of friends.list){
       if(f?.status!=='accepted'||!f.uid||!Array.isArray(f.lend))continue;
@@ -261,7 +297,7 @@ window.addEventListener('message',pair);
   }
   function ugPool(st,rate=true) {
     const G = NS.Game, out = [], themes = st.C.THEMES.map((x) => x.key), candy = ugCandy();
-    for (const mon of [...(G.S.mons||[]).filter(m=>!m?.lent),...ugLoans(st)]) {
+    for (const mon of [...(G.S.mons||[]).filter(m=>!m?.lent),...(st.returning||[]),...ugLoans(st)]) {
       if (!mon?.uid || st.used[mon.uid] || candy.has(mon.uid)) continue;
       try { if (G.can(mon, 'region', 'sinnoh')) continue; } catch { continue; }
       if(!rate){out.push({mon});continue;}
@@ -286,6 +322,31 @@ window.addEventListener('message',pair);
   const ugResults = { daily: null };
   const clampScan=n=>Number.isInteger(n)?Math.max(0,Math.min(1000,n)):450;
   let ugJob = null, ugCompleted = null;
+  function stopSearch(job){
+    job.stop=true;
+    job.release?.();
+    if(job.verifying)port?.postMessage({cancelProof:true});
+    if(job.preview){
+      ugResults.daily=job.preview;
+      ugCompleted={scope:job.scope,elapsedMs:(job.paused||Date.now())-job.startedAt};
+    }
+    if(ugJob===job)ugJob=null;
+    lastSnapKey='';
+  }
+  async function holdPlan(job,result){
+    if(job!==ugJob||!job.pausing||job.stop)return;
+    if(!job.verifying)job.gate=new Promise(resolve=>{job.release=resolve});
+    try{
+      job.preview=await job.report?.(result);
+      if(job!==ugJob)return;
+      job.paused=Date.now();
+      job.pausing=false;
+      lastSnapKey='';
+    }catch{
+      notice='派遣状态或可用时间已变，请重新规划。';
+      stopSearch(job);
+    }
+  }
   let ugSbSeq=0;
   const ugSbPending=new Map();
   function ugSbCall(type,data,ms){
@@ -299,7 +360,12 @@ window.addEventListener('message',pair);
   }
   async function ugPrepareSandbox(job) {
     try {
-      const saveJson = JSON.stringify({...NS.Game.S,pcpLoans:job.loans||[]});
+      const copy={...NS.Game.S,pcpLoans:job.loans||[]};
+      if(job.future){
+        copy.mons=copy.mons.concat(job.future.returning);
+        copy.under={...copy.under,day:job.future.day,slots:[],used:{},sent:0};
+      }
+      const saveJson=JSON.stringify(copy);
       const res = await ugSbCall('pc-ch:s', { saveJson }, 90000);
       job.useSandbox = !!res?.ok;
       job.workers = job.useSandbox ? Math.max(1, Number(res?.workers) || 1) : 0;
@@ -322,6 +388,7 @@ window.addEventListener('message',pair);
     };
   }
   const ugBreathe = () => {
+    if(ugJob?.gate)return ugJob.gate;
     const elapsed = ugPerfNow() - ugSliceAt;
     if (elapsed < UG_SLICE_MS) return Promise.resolve();
     if (!ugBreatheCh) return new Promise((resolve) => setTimeout(() => { ugSliceAt = ugPerfNow(); resolve(); }, 0));
@@ -338,6 +405,7 @@ window.addEventListener('message',pair);
     const workers = Math.min(effLimit, items.length);
     await Promise.all(Array.from({ length: workers }, async () => {
       while (nextIdx < items.length) {
+        if(job?.gate){await job.gate;if(nextIdx>=items.length)break}
         if (job?.stop) throw new Error('stopped');
         const idx = nextIdx++;
         out[idx] = await fn(items[idx], idx);
@@ -777,7 +845,7 @@ window.addEventListener('message',pair);
   function selectOwner(){
     const current=trainerKey();
     if(current===owner)return;
-    if(ugJob){ugJob.stop=true;port?.postMessage({cancelProof:true});ugJob=null;}
+    if(ugJob)stopSearch(ugJob);
     observed=null;owner=current;ugResults.daily=ugCompleted=null;notice='';
     priorSchedules=null;
     ugXrayCache={key:"",data:null};
@@ -1793,6 +1861,8 @@ window.addEventListener('message',pair);
   // numbers in the cache. The history is scoped to the roster and game day.
   const actionKey=(uids,theme,start,run)=>JSON.stringify([uids,theme,start,run]);
   async function simulateAction(history,job,action){
+    if(job.gate)await job.gate;
+    if(job.stop)throw Error("stopped");
     const {uids,themeKey,start,seed}=action,key=actionKey(uids,themeKey,start,seed);
     if(history.samples.has(key)){job.hits++;return history.samples.get(key)}
     if(!job.useSandbox)throw Error('sandbox');
@@ -2091,13 +2161,16 @@ window.addEventListener('message',pair);
   }
   async function planDay(st,job){
     job.sims=job.hits=0;
+    const clock=()=>st.anchor??NS.Game.time();
+    const current=()=>st.reset?nextDay(ugState()):ugState();
     const {scanDepth}=job.scope;
     const until=job.scope.until,timed=until!=null;
     const goal=timed?'supreme':job.scope.goal==='pick'?gemGoal(job.scope,gemForecast(st)):job.scope.goal;
     const sig=dayKey(st,job.scope),dispatch=dayKey(st,job.scope,true);
-    const moved=()=>dayKey(ugState(),job.scope,true)!==dispatch;
+    const moved=()=>dayKey(current(),job.scope,true)!==dispatch;
+    job.valid=()=>dayKey(current(),job.scope)===sig;
     const all=st.C.THEMES.map(t=>t.key),allowed=all;
-    const occupied=new Set(st.slots.flatMap(s=>s.mons?.map(m=>String(m.uid))||[]));
+    const occupied=new Set(st.reset?[]:st.slots.flatMap(s=>s.mons?.map(m=>String(m.uid))||[]));
     const pool=ugPool(st).filter(p=>!occupied.has(String(p.mon.uid)));
     for(const p of pool)p.mon={...p.mon,taste:p.mon.taste&&(typeof structuredClone==='function'?structuredClone(p.mon.taste):JSON.parse(JSON.stringify(p.mon.taste)))};
     job.loans=pool.filter(p=>p.mon.lent).map(p=>p.mon);
@@ -2105,7 +2178,7 @@ window.addEventListener('message',pair);
     const free=initial.filter(b=>!b.slot&&b.next&&allowed.includes(b.next));
     const visible=initial.some(b=>!b.next||b.slot)?allowed:free.map(b=>b.next);
     const tunnelsFor=i=>i===0?visible:allowed;
-    const now=NS.Game.time(),deadline=NS.Underground.dayEnds(now);
+    const now=clock(),deadline=st.deadline??NS.Underground.dayEnds(now);
     const count=visible.length&&(!timed||until>now)?Math.min(10,st.left,Math.floor(pool.length/3),Math.floor((pool.length-job.loans.length)/2)):0;
     const {baseRunN:base,trips}=ugXray(st,scanDepth,count),ctx={st,goal,all,allowed,base,deadline,harvest:true};
     // Changing only the cutoff must not discard an earlier feasible plan.
@@ -2186,7 +2259,7 @@ window.addEventListener('message',pair);
       }
       if(queue.length){job.stage='复核低层起点';job.total+=queue.length;await replay()}
       job.stage='比较派遣顺序';
-      const first=await dayRoute(ctx,table,NS.Game.time(),job);
+      const first=await dayRoute(ctx,table,clock(),job);
       for(const [i,step] of first.steps.entries()){
         const list=ranked[i];
         const starts=step.known||goal?.score?list:list.filter(x=>x.start!==step.entry.start).slice(0,1);
@@ -2196,7 +2269,10 @@ window.addEventListener('message',pair);
       job.stage='复核起点与归来时间';job.total=job.done+queue.length+1;
       await replay();
     }
-    let anchor=NS.Game.time(),best=await dayRoute(ctx,table,anchor,job);
+    let anchor=clock(),best=await dayRoute(ctx,table,anchor,job);
+    const quickReport=()=>best.steps.length?report(best,anchor,null,null,0,true):null;
+    job.report=quickReport;
+    job.ready=job.scope.verify==='sample'&&!!best.steps.length;
     // A high-scoring prefix can use the last preselected team of a later
     // trip. Fill the suffix from the actual unused PC before falling back to
     // another full route. Never sacrifice a feasible departure to a shortlist.
@@ -2230,7 +2306,7 @@ window.addEventListener('message',pair);
       if(extra.length){
         job.stage='用剩余队员补足趟次';job.total=job.done+queue.length+1;
         await replay();
-        anchor=NS.Game.time();
+        anchor=clock();
         const extended=await dayRoute(ctx,best.steps.map(s=>[s.entry]).concat(extra),anchor,job);
         if(routeCmp(extended,best,goal)<0)best=extended;
       }
@@ -2268,7 +2344,7 @@ window.addEventListener('message',pair);
       if(queue.length){
         job.stage='复核低收益队伍与跨趟换人';job.total=job.done+queue.length+1;
         await replay();
-        anchor=NS.Game.time();
+        anchor=clock();
         best=await dayRoute({...ctx,seeds:[plan]},options,anchor,job);
       }
     }
@@ -2361,7 +2437,7 @@ window.addEventListener('message',pair);
       };
       const policies=actions.map((map,i)=>policy(map,i,byReward));
       job.stage='核对全天收回顺序';
-      anchor=NS.Game.time();
+      anchor=clock();
       const conditional=await dayRoute(ctx,policies.map(e=>[e]),anchor,job);
       const original=await dayRoute({...ctx,protect:draft},draft.map(x=>[x.entry]),anchor,job);
       // Never trade away a Supreme already found just to fit a final zero-drop run.
@@ -2443,7 +2519,7 @@ window.addEventListener('message',pair);
         for(const plan of [best,reference])for(const [i,step] of plan.steps.entries()){
           if(!roomy[i].includes(step.entry))roomy[i].push(step.entry);
         }
-        anchor=NS.Game.time();
+        anchor=clock();
         const limit={...ctx,until};
         const direct=await dayRoute(limit,table,anchor,job);
         const adaptive=await dayRoute({...limit,seeds:[best.steps,reference.steps]},roomy,anchor,job);
@@ -2451,8 +2527,8 @@ window.addEventListener('message',pair);
         timeSaved=0;
       }
     }
-    if(timed&&!best.steps.length&&table.length&&NS.Game.time()<until){
-      anchor=NS.Game.time();
+    if(timed&&!best.steps.length&&table.length&&clock()<until){
+      anchor=clock();
       best=await dayRoute({...ctx,until},table,anchor,job);
     }
     // Secondary search on complete schedules. A branch-specific replacement
@@ -2508,7 +2584,7 @@ window.addEventListener('message',pair);
         for(const opt of starts)for(const row of table[i]||[]){
           if(row.start!==opt.start)continue;
           for(const [key,r] of row.samples){
-            if(!r||r.invalid||!r.duration||timed&&r.duration>until-NS.Game.time())continue;
+            if(!r||r.invalid||!r.duration||timed&&r.duration>until-clock())continue;
             if(r.loot[4]>=2){hit=true;break}
             const gap=opt.supremeFloors[1]-r.depth;
             if(!near.has(key)||gap<near.get(key).gap)near.set(key,{key,gap,start:row.start});
@@ -2544,7 +2620,7 @@ window.addEventListener('message',pair);
       for(const [i,need] of goals){
         const choices=[];
         for(const entry of table[i]||[])for(const [key,r] of entry.samples){
-          if(!r||r.invalid||r.loot[4]<need||timed&&r.duration>until-NS.Game.time())continue;
+          if(!r||r.invalid||r.loot[4]<need||timed&&r.duration>until-clock())continue;
           if(need===1&&!r.supremeFloors.some(f=>f>=DEEP_SUPREME))continue;
           const bay=free.find(b=>b.next===key)?.bay??initial.find(b=>b.next===key)?.bay;
           choices.push({i,entry,key,r,bay});
@@ -2603,7 +2679,7 @@ window.addEventListener('message',pair);
         // Search ordinary candidates too. Existing rows contain raw teams
         // only, so all potential same-day member conflicts remain excluded.
         const consider=async (rows,pin)=>{
-          const improved=await dayRoute({...limit,pin},rows,NS.Game.time(),job);
+          const improved=await dayRoute({...limit,pin},rows,clock(),job);
           if(coverageCmp(improved,best)<0){best=improved;timeSaved=0}
         };
         const lineups=options.map(set=>[...set]);
@@ -2673,7 +2749,7 @@ window.addEventListener('message',pair);
       // Replay the previous winner at the current clock. Deadlines, game
       // reset, bay returns and theme conflicts are checked again on every run.
       const candidates=[best.steps,...history.plans];
-      anchor=NS.Game.time();
+      anchor=clock();
       let winner=null;
       for(const path of candidates){
         const r=await dayRoute({...limit,path},path.map(s=>[s.entry]),anchor,job);
@@ -2697,19 +2773,57 @@ window.addEventListener('message',pair);
         const first=dayBays(st,now).bays;
         if(first.some(b=>!b.next||b.busy&&!b.shown))throw Error('unobserved');
         if(job.stop)throw Error('stopped');
-        let origin=NS.Game.time();
+        let origin=clock();
         let {bays,returns}=dayBays(st,origin);
         let {problem,refs}=await proofInput({goal,pool,n:count,base,all,history,bays,initial:best,anchor:origin,deadline,until});
         if(!problem.actions.length)throw Error('empty');
         job.stage='验证可行路线和收益上界';
-        let result=await ugSbCall('proof',{problem});
+        let previousMs=0;
+        function decode(result,preview){
+        // Keep launch offsets and collection order. Delaying every launch
+        // only increases readiness of bays already occupied at search start.
+        origin=Math.max(origin,clock());
+        if(result.steps.some(s=>origin+s.at>=deadline||until!=null&&origin+s.end>until))throw Error('expired');
+        returns=dayBays(st,origin).returns;
+        const route=proofRoute(result,refs,problem,all,returns,origin,base,st.sent);
+        if(!route.steps.length&&best.steps.length&&origin>=Math.min(deadline,until??Infinity)){
+          route.cut=true;
+        }else if(!route.steps.length&&best.steps.length)throw Error('empty');
+        if(!preview)history.verified=result.steps.map((step,i)=>({bay:step.bay,at:step.at,keys:step.ids.map(id=>{
+          const a=problem.actions[id];
+          return actionKey(a.roster.map(j=>pool[j].mon.uid),all[a.t],a.start,base+i);
+        })}));
+        const {states,cuts,hits,ms,lower,upper,first:index,exact,baseline,packStates}=result;
+        const failed=Array.from(history.samples.values()).filter(r=>r?.invalid).length;
+        const delta=index>=0?BigInt(result.bound[index])-BigInt(result.value[index]):0n;
+        const unit=BigInt(result.unit);
+        const gap=Number((delta*1000n+unit-1n)/unit)/1000;
+        const proof={manual:!!result.manual,states,cuts,hits,ms:ms+previousMs,lower,upper,first:index,exact,baseline,packStates,failed,gap,
+          sims:job.sims,cache:job.hits,actions:problem.actions.length,preference:problem.preference?(problem.preference.balanced?1:2):0,
+          trips:count,elapsed:Math.round(ugPerfNow()-started),
+          totalMs:Math.max(0,Date.now()-job.startedAt)};
+        const benchmark={problem,stats:proof,value:result.value,bound:result.bound,unit:result.unit,steps:result.steps};
+          return {route,proof,benchmark};
+        }
+        async function verifyTable(){
+          if(job.gate)await job.gate;
+          if(job.stop)throw Error('stopped');
+          job.verifying=true;
+          job.report=result=>{
+            if(!result?.steps?.length)return quickReport();
+            const x=decode(result,true);
+            return report(x.route,origin,x.proof,x.benchmark,0,true);
+          };
+          try{return await ugSbCall('proof',{problem})}
+          finally{job.verifying=false;job.report=quickReport;job.pausing=false}
+        }
+        let result=await verifyTable();
         if(job.stop)throw Error('stopped');
         if(!result?.ok||!Array.isArray(result.steps))throw Error('worker');
         // An improved prefix can strand every original candidate for a
         // later trip. Try filling those gaps from the actual unused box.
         const n=result.steps.length;
-        let previousMs=0;
-        if(!result.manual&&n>0&&n<count&&dayKey(ugState(),job.scope)===sig){
+        if(!result.manual&&n>0&&n<count&&dayKey(current(),job.scope)===sig){
           const used=new Set(result.steps.flatMap(s=>s.ids.flatMap(id=>problem.actions[id].roster)));
           const left=pool.filter((_,i)=>!used.has(i)).sort((a,b)=>b.power-a.power);
           const fill=[],work=[];
@@ -2732,7 +2846,7 @@ window.addEventListener('message',pair);
             if(job.stop)throw Error('stopped');
             const old=problem;
             previousMs=result.ms;
-            origin=NS.Game.time()+1400;
+            origin=clock()+1400;
             ({bays,returns}=dayBays(st,origin));
             ({problem,refs}=await proofInput({goal,pool,n:count,base,all,history,bays,initial:best,anchor:origin,deadline,until}));
             problem.warm=result.steps.map((s,i)=>{
@@ -2748,43 +2862,22 @@ window.addEventListener('message',pair);
               problem.warm.push({group});
             }
             job.stage='验证补齐后的派遣顺序';
-            result=await ugSbCall('proof',{problem});
+            result=await verifyTable();
             if(job.stop)throw Error('stopped');
             if(!result?.ok||!Array.isArray(result.steps))throw Error('worker');
           }
         }
         if(moved())throw Error('stale');
         job.ready=false;
-        // Keep launch offsets and collection order. Delaying every launch
-        // only increases readiness of bays already occupied at search start.
-        origin=Math.max(origin,NS.Game.time());
-        if(result.steps.some(s=>origin+s.at>=deadline||until!=null&&origin+s.end>until))throw Error('expired');
-        returns=dayBays(st,origin).returns;
-        const route=proofRoute(result,refs,problem,all,returns,origin,base,st.sent);
-        if(!route.steps.length&&best.steps.length&&origin>=Math.min(deadline,until??Infinity)){
-          route.cut=true;
-        }else if(!route.steps.length&&best.steps.length)throw Error('empty');
-        history.verified=result.steps.map((step,i)=>({bay:step.bay,at:step.at,keys:step.ids.map(id=>{
-          const a=problem.actions[id];
-          return actionKey(a.roster.map(j=>pool[j].mon.uid),all[a.t],a.start,base+i);
-        })}));
-        const {states,cuts,hits,ms,lower,upper,first:index,exact,baseline,packStates}=result;
-        const failed=Array.from(history.samples.values()).filter(r=>r?.invalid).length;
-        const delta=index>=0?BigInt(result.bound[index])-BigInt(result.value[index]):0n;
-        const unit=BigInt(result.unit);
-        const gap=Number((delta*1000n+unit-1n)/unit)/1000;
-        proof={manual:!!result.manual,states,cuts,hits,ms:ms+previousMs,lower,upper,first:index,exact,baseline,packStates,failed,gap,
-          sims:job.sims,cache:job.hits,actions:problem.actions.length,preference:problem.preference?(problem.preference.balanced?1:2):0,
-          trips:count,elapsed:Math.round(ugPerfNow()-started),
-          totalMs:Math.max(0,Date.now()-job.startedAt)};
-        benchmark={problem,stats:proof,value:result.value,bound:result.bound,unit:result.unit,steps:result.steps};
-        best=route;anchor=origin;timeSaved=0;
+        const solved=decode(result,false);
+        best=solved.route;anchor=origin;timeSaved=0;proof=solved.proof;benchmark=solved.benchmark;
+
       }catch(err){
         if(job.stop)throw Error('stopped');
         if(err.message==='stale')throw err;
         // If verification was unavailable, recheck the original route
         // against the current clock before returning it as a heuristic.
-        anchor=NS.Game.time();
+        anchor=clock();
         if(moved())throw Error('stale');
         const path=best.steps;
         best=await dayRoute({...ctx,until,path},path.map(s=>[s.entry]),anchor,job);
@@ -2792,12 +2885,15 @@ window.addEventListener('message',pair);
         proof={error:err.message==='expired'?'验证期间剩余时间已变化，已按当前时间重新检查。':err.message==='unobserved'?'有栏位尚未显示下一主题。':err.message==='empty'?'当前没有能通过验证的方案。':'验证暂未完成。'};
       }
     }
+    if(job.gate)await job.gate;
+    return report(best,anchor,proof,benchmark,timeSaved,false);
+    async function report(best,anchor,proof,benchmark,timeSaved,preview){
     const prices=ugGeodeW();
     if(moved())throw Error('stale');
     // Report the actual search range, not an impossibility claim. Consider
     // only the starts which contain this drop and the current expedition seed.
     const deepChecks=[],byRun=new Map();
-    if(deep.length)for(const [key,r] of history.samples){
+    if(!preview&&deep.length)for(const [key,r] of history.samples){
       const [uids,th,start,seed]=JSON.parse(key);
       if(!byRun.has(seed))byRun.set(seed,[]);
       const list=byRun.get(seed);list.push({uids,th,start,r});
@@ -2862,19 +2958,23 @@ window.addEventListener('message',pair);
       timed&&n<st.left?'剩余 '+st.left+' 趟，按晶洞收益安排 '+n+' 趟按时收回。可放宽时间或增加可用队员。':
       n<st.left?(best.cut?'按预计耗时，部分派遣赶不上游戏日重置。':'按当前队员、矿道和预计收益，未排满全部次数。'):'';
     const skipped=free.filter(b=>!best.steps.some(s=>s.bay===b.bay)).map(b=>(b.bay+1)+" 号栏·"+labelTheme(b.next));
-    return {sig,checks,skipped,day:st.day,goal:timed?'supreme':job.scope.goal,quality:timed?4:job.scope.quality,type:timed?'':job.scope.type,desired:goal?.score?goal.score(best.loot)[0]:null,pool:pool.length,events,loot:best.loot,other:best.other,knownLoot,reason,anchor,deadline,until,late,n,
+    return {sig,checks,skipped,projected:!!st.reset,day:st.day,goal:timed?'supreme':job.scope.goal,quality:timed?4:job.scope.quality,type:timed?'':job.scope.type,desired:goal?.score?goal.score(best.loot)[0]:null,pool:pool.length,events,loot:best.loot,other:best.other,knownLoot,reason,anchor,deadline,until,late,n,
       ...shardValue(best.loot,best.shards,prices),productive:best.productive,proof,benchmark,
       scanDepth,deepChecks,possibleSup:ranked.reduce((n,opts)=>n+Math.max(...opts.map(x=>x.supreme)),0),timeSaved,samples:job.done,known:best.steps.filter(s=>s.known).length,mega:ugMegaOpen(),cloud:!!NS.Cloud?.eggServer};
   }
+  }
   async function startSearch(mode,scope){
-    const st=ugState();
-    if(ugJob||!st)return;
+    const live=ugState();
+    if(ugJob||!live)return;
+    const st=scope.tomorrow?nextDay(live):live;
+    if(!st||!st.left){notice=scope.tomorrow?'今日次数用完后才能规划明日。':'今日次数已用完，请规划明日。';return}
 
-    const job={done:0,total:1,stop:false,mode,scope,startedAt:Date.now()};
+    const job={future:st.reset?st:null,done:0,total:1,stop:false,mode,scope,startedAt:Date.now()};
     const previous=ugResults[mode],priorTime=ugCompleted;
     ugJob=job;notice='';
     try{
       const result=await planDay(st,job);
+      if(job.gate)await job.gate;
       if(ugJob===job){
         if(job.stop)throw Error("stopped");
         ugResults[mode]=result;
@@ -2895,9 +2995,14 @@ window.addEventListener('message',pair);
     const st=ugState();
     if(!st){lastSnapKey='';return {error:'请先打开一次游戏内的地下通道页面。'};}
     const bays=ugBays(st),now=NS.Game.time(),S=NS.Game.S;
+    const view=ugJob?.paused?ugJob.preview:ugResults.daily;
+    const future=view?.projected&&view.day!==st.day?nextDay(st):null;
+    const daily=view&&(view.day===st.day||view.day===future?.day)?view:null;
+    const valid=!!daily&&(!ugJob||ugJob.paused)&&daily.sig===dayKey(future||st,scope);
+    const controls={paused:!!ugJob?.paused,pausing:!!ugJob?.pausing,sampling:ugJob?.scope.verify==='sample',tomorrow:!!ugJob?.scope.tomorrow};
     const snapKey=JSON.stringify([
       owner,!!NS.Cloud?.eggServer,st.day,st.left,st.perDay,st.U.n,st.best,st.deepest,st.starts,scope.scanTrips,S.fossilN,
-      !ugJob&&!!ugResults.daily&&ugResults.daily.sig===dayKey(st,scope),S.adv?.unlocked||0,S.adv?.badges?.length||0,ugMegaOpen(),
+      valid,controls,S.adv?.unlocked||0,S.adv?.badges?.length||0,ugMegaOpen(),
       st.U.next,st.U.geodes,st.U.opened,st.U.plates,st.used,
       bays.map(b=>[b.bay,b.slot?.id||'',b.slot?.res?.floors,b.slot?.res?.at?.length,b.slot?.recalled?1:0,b.prog?.done?1:0,b.prog?.floor??-1,b.next||'']),
       bays.map(b=>b.slot&&!b.prog?.done?Math.ceil((b.slot.end-now)/60000):0),scope.until!=null&&scope.until<=now,
@@ -2907,7 +3012,7 @@ window.addEventListener('message',pair);
     ]);
     if(!force&&snapKey===lastSnapKey)return {unchanged:true};
     lastSnapKey=snapKey;
-    if(!force&&ugJob)return {progressOnly:true,ready:!!ugJob.ready,dailyStage:ugJob.stage||'',dailyRunning:true,
+    if(!force&&ugJob&&!ugJob.paused)return {...controls,progressOnly:true,ready:!!ugJob.ready,dailyStage:ugJob.stage||'',dailyRunning:true,
       startedAt:ugJob.startedAt,workers:ugJob.workers,progress:Math.min(99,Math.round(100*ugJob.done/Math.max(1,ugJob.total)))};
     const summaries=bays.map(({bay,slot,prog,next})=>({
       bay,theme:labelTheme(slot?.theme||next),themeKey:slot?.theme||next||'',next:slot?labelTheme(next):null,nextKey:next||'',
@@ -2937,14 +3042,13 @@ window.addEventListener('message',pair);
       theme:labelTheme(x.th),from:x.from,at:x.at,depth:x.floors,team:safeTeam(x.mons),geodes:x.g
     }))};
     const xray=xrayForecast(st,scope,fx);
-    const daily=ugResults.daily?.day===st.day?ugResults.daily:null,valid=daily&&daily.sig===dayKey(st,scope);
-    return {ready:!!ugJob?.ready,expired:scope.until!=null&&scope.until<=now,daily:daily?{...daily,checks:undefined,sig:undefined,benchmark:undefined}:null,dailyStale:!!daily&&!valid,dailyStage:ugJob?.stage||'',dailyRunning:ugJob?.mode==='daily',day:st.day,left:st.left,perDay:st.perDay,best:st.best,bays:summaries,active,fossils,log,notice,
+    return {...controls,ready:!!ugJob?.ready,expired:scope.until!=null&&scope.until<=now,daily:daily?{...daily,checks:undefined,sig:undefined,benchmark:undefined}:null,dailyStale:!!daily&&!valid,dailyStage:ugJob?.stage||'',dailyRunning:ugJob?.mode==='daily',day:st.day,left:st.left,perDay:st.perDay,best:st.best,bays:summaries,active,fossils,log,notice,
       xray,cloud:!!NS.Cloud?.eggServer,
       deepest:st.deepest,starts:st.starts,loanCount:ugLoans(st).length,
       friendsLoaded:!!NS.Cloud?.friends?.loaded,
-      elapsedMs:ugMatches(ugCompleted,scope)?ugCompleted.elapsedMs:null,
+      elapsedMs:ugJob?.paused?ugJob.paused-ugJob.startedAt:ugMatches(ugCompleted,scope)?ugCompleted.elapsedMs:null,
       startedAt:ugJob?.startedAt??null,workers:ugJob?.workers??0,runningFast:ugJob?!!ugJob.scope?.fastMode:null,
-      progress:ugJob?Math.max(0,Math.min(99,Math.round(100*ugJob.done/Math.max(1,ugJob.total)))):null};
+      progress:ugJob&&!ugJob.paused?Math.max(0,Math.min(99,Math.round(100*ugJob.done/Math.max(1,ugJob.total)))):null};
   }
 
 })();

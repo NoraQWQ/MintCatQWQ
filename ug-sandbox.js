@@ -273,28 +273,55 @@
   };
 
   let runningProof;
+  // A worker can process controls only between slices. Pausing retains
+  // the branch stack, bounds, seen states and best route in this worker.
+  function proofWorker(search){
+    let it,report,pump,paused=false,pausedAt=0,waited=0;
+    function step(){
+      if(paused)return;
+      try{
+        const next=it.next();
+        if(!next.done){pump=setTimeout(step,0);return}
+        next.value.ms=Math.max(0,next.value.ms-waited);
+        postMessage({result:next.value});
+      }catch{postMessage({failed:true})}
+    }
+    self.onmessage=({data})=>{
+      if(data==='pause'){
+        if(!paused&&report){
+          clearTimeout(pump);paused=true;pausedAt=performance.now();
+          try{
+            const result=report();
+            result.ms=Math.max(0,result.ms-waited);
+            postMessage({p:{paused:true,result}});
+          }catch{postMessage({failed:true})}
+        }
+      }else if(data==='resume'){
+        if(paused){waited+=performance.now()-pausedAt;paused=false;step()}
+      }else{
+        it=search(data,{progress:p=>postMessage({p}),onPauseReport:fn=>{report=fn}});
+        step();
+      }
+    };
+  }
   function solveInWorker(problem, reply, progress) {
     runningProof?.();
-    const source = 'const solve=(' + globalThis.createMineSolver.toString() + ')().optimize;' +
-      'self.onmessage=e=>{try{const result=solve(e.data,{progress:p=>postMessage({p}),checkpoint:s=>postMessage({s})});postMessage({result})}catch{postMessage({failed:true})}}';
+    const source='('+proofWorker.toString()+')(('+globalThis.createMineSolver.toString()+')().search)';
     const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
     let worker;
     try { worker = new Worker(url); } finally { URL.revokeObjectURL(url); }
-    const finish = (result) => {
+    const finish = (result,aborted=false) => {
       if (runningProof !== cancel) return;
       runningProof = null; worker.terminate(); clearTimeout(timer);
-      reply(!!result, result, result ? '' : 'solver unavailable');
+      reply(!!result||aborted, result, result||aborted ? '' : 'solver unavailable');
       scheduleIdleReclaim();
     };
-    const cancel = () => finish(null);
-    const started=performance.now();
-    let current=null;
-    cancel.accept=()=>{if(current)finish({...current,manual:true})};
+    const cancel = () => finish(null,true);
+    cancel.control=command=>worker.postMessage(command);
     const timer = problem.unlimited?null:setTimeout(cancel,8000);
-    runningProof = cancel; worker.onerror = cancel;
+    runningProof = cancel; worker.onerror = ()=>finish(null);
     worker.onmessage = ({data})=>{
-      if(data.s){current=data.s;return}
-      if(data.p){if(current){current.states=data.p.states;current.ms=performance.now()-started}progress(data.p)}
+      if(data.p)progress(data.p);
       else finish(data.result);
     };
     worker.postMessage(problem);
@@ -303,7 +330,7 @@
   async function handleMessage(port, msg) {
     const { id, type } = msg || {};
     const reply = (ok, data, error) => port.postMessage({ id, ok, data, error });
-    if(type==='finish-proof'){runningProof?.accept?.();return}
+    if(type==='pause-proof'||type==='resume-proof'){runningProof?.control(type.split('-')[0]);return}
     if (type === 'cancel-proof') { runningProof?.(); return; }
     if (type === 'proof') {
       clearIdleTimer();

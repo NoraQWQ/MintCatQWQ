@@ -54,10 +54,14 @@
   function needsNanab(row) {
     return nanabState(row) === 'need';
   }
+  function fruitIcons(text) {
+    const berries={'金莓':'golden-razz-berry','蕉香果':'nanab-berry','普通蔓莓果':'razz-berry'};
+    return esc(text).replace(/金莓|蕉香果|普通蔓莓果/g,name=>'<img class="mc-fruit" src="/assets/items/'+berries[name]+'.png" alt="'+name+'" title="'+name+'">');
+  }
   function nanabTag(row, wildPrefix) {
     var st = nanabState(row);
     if (!st) return '';
-    if (st === 'unknown') return '<i class="pcp-nanab">蕉香果待核对</i>';
+    if (st === 'unknown') return '<i class="pcp-nanab">'+fruitIcons('蕉香果待核对')+'</i>';
     const checked = Number.isFinite(row.roll);
     var cfg = checked
       ? st === 'need' ? ['需蕉香果','pcp-nanab','本次模拟去掉蕉香果后，目标遭遇发生变化']
@@ -68,12 +72,11 @@
         ? ['不吃蕉香果', 'pcp-nanab avoid', '目标非稀有，但同地点同时段有稀有档；吃蕉香果会让稀有档权重 ×2，反而稀释目标']
         : ['不需蕉香果', 'pcp-nanab no', '目标非稀有，且同地点同时段没有稀有档；蕉香果不改变它的出现权重'];
     return '<i class="' + cfg[1] + '" title="' + esc(cfg[2]) + '">' +
-      (wildPrefix ? '野生：' : '') + cfg[0] + '</i>';
+      (wildPrefix ? '野生：' : '') + fruitIcons(cfg[0]) + '</i>';
   }
   var WEATHER = { none: '晴', sun: '大晴', rain: '雨', storm: '雷暴', snow: '雪', blizzard: '暴风雪', sand: '沙暴', ash: '火山灰', fog: '雾', breeze: '微风', gale: '强风', psyche: '精神场地' };
   // 与游戏 WEATHER.TYPES[k].icon 完全一致（游戏内天气图标本身就是 emoji）。
   var WEATHER_ICON = { rain: '🌧️', storm: '⛈️', sun: '🔆', sand: '🌪️', snow: '❄️', ash: '🌋', fog: '🌫️', blizzard: '🌨️', breeze: '🍃', gale: '🌬️', psyche: '🔮' };
-  var WEATHER_ZH = { none: '晴', rain: '下雨', storm: '雷暴', sun: '晴天', sand: '沙暴', snow: '下雪', ash: '火山灰', fog: '雾', blizzard: '暴风雪', breeze: '微风', gale: '强风', psyche: '精神场地' };
   // 游戏状态栏在没有特殊天气时显示昼夜阶段图标（DAYTIME.PHASES）。
   var PHASE_ICON = { morning: '🌅', day: '☀️', night: '🌙' };
   var REGION = globalThis.PCPCommon ? globalThis.PCPCommon.REGIONS : { kanto: '关都', johto: '城都', hoenn: '丰缘', sinnoh: '神奥', unova: '合众', kalos: '卡洛斯', alola: '阿罗拉', galar: '伽勒尔', paldea: '帕底亚' };
@@ -91,7 +94,7 @@
   var megaState = null, megaBusy = false;
   var dexState = null, dexBusy = false, dexQuery = '', dexFilter = 'all', dexRegion = '';
   var pokeblockState = null, pbSnapshot = null, pbMonUid = '';
-  var pbLike = '', pbHate = 'atk', pbMode = 'hate', pbQuery = '', pbShinyOnly = false, pbLegendOnly = false;
+  var pbLike = '', pbHate = 'atk', pbMode = 'hate', pbQuery = '', pbShinyOnly = false, pbLegendOnly = false, pbIgnoreFinished = false;
   var openTabs = { dex: true, dest: false, special: false, taste: false, mega: false, elite: false, eggs: false, tower: false, friends: false, training: false, mine:false, trade:false, casino:false, offline:false, family:false };
   var shinySub = 'dest';
   var elitePanel, growthPanel, minePanel, familyPanel, tradePanel,casinoPanel,offPanel,friendsPanel,hub,casinoAt=0, tradeAt=0, mineAt=0, friendsAt=0, megaStamp;
@@ -279,9 +282,10 @@
     function top(id,reg=region(id),num=id) {
       return '<span class="mc-top"><span>#'+esc(num)+'</span><span>'+esc(REGION[reg]||reg)+'</span></span>';
     }
-    function scene(ch,place) {
+    function scene(ch,place,cls='') {
       const entry = chapters[ch], url = entry && paths[entry[1][place] ?? entry[0]];
-      return url ? ' class="mc-scene" style="--scene:url(/'+esc(url)+')"' : '';
+      const classes=[cls,url?'mc-scene':''].filter(Boolean).join(' ');
+      return (classes?' class="'+classes+'"':'')+(url?' style="--scene:url(/'+esc(url)+')"':'');
     }
     function item(key,label) {
       return '<span class="mc-item"><img loading="lazy" alt="" src="/assets/items/'+encodeURIComponent(key)+'.png">'+esc(label)+'</span>';
@@ -370,8 +374,11 @@
       return '<tr><td>'+esc(evo&&!lv?'进化':lv)+'</td><td>'+esc(m.name||key)+note+'</td><td>'+esc(typeNames[m.type]||m.type||'—')+'</td><td>'+({phys:'物理',spec:'特殊',status:'变化'}[m.cat])+'</td><td>'+esc(m.label)+'</td><td>'+esc(m.acc)+'%</td></tr>';
     }).join('');
     d.innerHTML='<header>'+iconImg(id,'mc-art',r.heldShiny)+'<div>'+tile.top(id,r.region,r.num)+'<b>'+monName(r)+'</b></div><button type="button" aria-label="关闭">×</button></header>'+
-      '<small>'+esc(flags.join(' · '))+'</small><h3>种族值 · '+dexValue(r,'total')+'</h3>'+
-      Object.entries(dexStats).map(([key,label])=>'<div class="mc-stat">'+label+'<meter min="0" max="255" value="'+dexValue(r,key)+'"></meter><b>'+dexValue(r,key)+'</b></div>').join('')+
+      '<small>'+esc(flags.join(' · '))+'</small><section class="mc-stats"><h3>种族值 <span>总和 '+dexValue(r,'total')+'</span></h3>'+
+      Object.entries(dexStats).map(([key,label])=>{
+        const v=dexValue(r,key);
+        return '<div class="mc-stat" data-stat="'+key+'"><span>'+(key==='hp'?'HP':label)+'</span><b>'+v+'</b><span aria-hidden="true"><i style="width:'+Math.min(100,v/255*100)+'%"></i></span></div>';
+      }).join('')+'</section>'+
       '<h3>可用技能 · '+r.learn.length+'</h3>'+(skills?'<table><thead><tr><th>等级</th><th>技能</th><th>属性</th><th>类别</th><th>威力</th><th>命中</th></tr></thead><tbody>'+skills+'</tbody></table>':'暂无可用技能');
     document.getElementById('pcp-panel').append(d);
     d.querySelector('button').onclick=()=>d.close();
@@ -711,7 +718,7 @@
       '      <div class="pcp-ts-line"><span class="pcp-ts-label">正面</span><span class="pcp-ts-picks" id="pcp-ts-like"></span></div>',
       '      <div class="pcp-ts-line"><span class="pcp-ts-label">负面</span><span class="pcp-ts-picks" id="pcp-ts-bad"></span></div>',
       '      <div class="pcp-ts-line"><span class="pcp-ts-label">模式</span><span class="pcp-modes" id="pcp-ts-mode"><button type="button" data-pbmode="hate" class="on">实用</button><button type="button" data-pbmode="exact">精确</button></span><span class="pcp-ts-hint" id="pcp-ts-hint"></span></div>',
-      '      <div class="pcp-ts-line"><span class="pcp-ts-label">筛选</span><span class="pcp-ts-picks mint-filters"><button id="pcp-ts-shiny" type="button" aria-pressed="false">只看闪光</button><button id="pcp-ts-legend" type="button" aria-pressed="false">只看传说</button><span class="ts-refresh-group"><button id="pcp-ts-refresh" type="button">刷新仓库</button><span class="pcp-ts-summary" id="pcp-ts-bp"></span></span></span></div>',
+      '      <div class="pcp-ts-line"><span class="pcp-ts-label">筛选</span><span class="pcp-ts-picks mint-filters"><button id="pcp-ts-shiny" type="button" aria-pressed="false">只看闪光</button><button id="pcp-ts-legend" type="button" aria-pressed="false">只看传说</button><button id="pcp-ts-finished" type="button" aria-pressed="false" title="隐藏正面属性已达到 +20% 的宝可梦">忽略成品</button><span class="ts-refresh-group"><button id="pcp-ts-refresh" type="button">刷新仓库</button><span class="pcp-ts-summary" id="pcp-ts-bp"></span></span></span></div>',
       '    </div>',
       '  </div>',
       '  <div class="pcp-ts-picked" id="pcp-ts-picked">未选择宝可梦</div>',
@@ -912,6 +919,8 @@
     });
     var tsShiny = document.getElementById('pcp-ts-shiny');
     var tsLegend = document.getElementById('pcp-ts-legend');
+    const tsFinished=document.getElementById('pcp-ts-finished');
+    tsFinished.onclick=()=>{pbIgnoreFinished=flip(tsFinished);applyPbFilter()};
     function applyPbFilter() {
       tsShiny.setAttribute('aria-pressed',String(pbShinyOnly));tsLegend.setAttribute('aria-pressed',String(pbLegendOnly));
       var wrap = document.getElementById('pcp-tswrap');
@@ -1149,8 +1158,8 @@
     if (summary.berryDistance != null) parts.push('星桃果 <b>' + summary.berryDistance + '</b> 次');
     if (berryMode && !summary.berryActive && !(summary.berryStock > 0)) parts.push('<span class="warn">没有星桃果</span>');
     if (berryMode && summary.berryActive && summary.berryMinutes < 5) parts.push('<span class="warn">星桃果效将尽</span>');
-    if (!summary.rareActive && !(summary.rareStock > 0)) parts.push('<span class="warn">没有蕉香果</span>');
-    if (summary.rareActive && summary.rareMinutes < 5) parts.push('<span class="warn">蕉香果效将尽</span>');
+    if (!summary.rareActive && !(summary.rareStock > 0)) parts.push('<span class="warn">没有'+fruitIcons('蕉香果')+'</span>');
+    if (summary.rareActive && summary.rareMinutes < 5) parts.push('<span class="warn">'+fruitIcons('蕉香果')+'效果将尽</span>');
     if (summary.room === false) parts.push('<span class="warn">PC 已满，捕获会失败</span>');
     if (stale) parts.push('<span class="warn">章节或闪光位置已变化，请重新计算</span>');
     var sub = [];
@@ -1161,7 +1170,7 @@
       ? '剩 ' + Math.ceil((capture.until - Date.now()) / 60000) + ' 分'
       : '库存 ' + (saveData?.items?.['golden-razz-berry'] || 0)));
     sub.push('每颗 ' + summary.buffMin + ' 分，最多 ' + summary.buffStack + ' 颗');
-    el.innerHTML = parts.join(' · ') + '<br><small class="pcp-sub">' + sub.join(' · ') + '</small>';
+    el.innerHTML = parts.join(' · ') + '<br><small class="pcp-sub">' + fruitIcons(sub.join(' · ')) + '</small>';
     var berryBtn = document.querySelector('#pcp-modes [data-berry="1"]');
     if (berryBtn && summary.berryMult > 1) berryBtn.textContent = '星桃果 ×' + summary.berryMult;
   }
@@ -1270,6 +1279,16 @@
     var w = WEATHER[row.weather] || row.weather;
     return w === '晴' ? p : p + '·' + w;
   }
+  const skyIcons = Object.fromEntries([...Object.entries(PHASE).map(([k,v])=>[v,PHASE_ICON[k]]),
+    ...Object.entries(WEATHER).map(([k,v])=>[v,WEATHER_ICON[k]||'🌤️'])]);
+  function conditionIcons(label){
+    return esc(label).replace(/早晨|白天|夜晚|大晴|晴|雨|雷暴|暴风雪|雪|沙暴|火山灰|雾|微风|强风|精神场地/g,
+      name=>'<span class="mc-sky" role="img" aria-label="'+name+'" title="'+name+'">'+skyIcons[name]+'</span>');
+  }
+  function habitatIcon(k){
+    const name=PHASE[k]||WEATHER[k];
+    return name?conditionIcons(name):esc(({base:'通常',spring:'春季',summer:'夏季',autumn:'秋季',winter:'冬季'})[k]||k);
+  }
   function formatCondList(list) {
     var order = [], map = {};
     list.forEach(function (label) {
@@ -1300,10 +1319,10 @@
     var list = row.condList && row.condList.length ? row.condList : [condText(row)];
     var cur = row.current ? condText(row.current) : condText(row);
     var nc = nowCatch(row);
-    var html = '<div class="pcp-cur">' + esc(cur) + '<span class="now">现在</span>' +
+    var html = '<div class="pcp-cur">' + conditionIcons(cur) + '<span class="now">现在</span>' +
       '<span class="pcp-nowcatch ' + nc.cls + '" title="' + esc(nc.why) + '">' + nc.text + '</span></div>';
-    if (list.length === 1) html += '<small>需要 ' + esc(list[0]) + '</small>';
-    else html += '<small>可出 ' + esc(formatCondList(list)) + '</small>';
+    if (list.length === 1) html += '<small>需要 ' + conditionIcons(list[0]) + '</small>';
+    else html += '<small>可出 ' + conditionIcons(formatCondList(list)) + '</small>';
     return html;
   }
 
@@ -1333,9 +1352,9 @@
     if (c.okGold) {
       const active = captureFruit(c, saveData, summary);
       const state = active ? active + '生效中' : saveData?.items?.['golden-razz-berry'] > 0 ? '需金莓' : '需金莓（缺）';
-      return '<span class="' + (active ? 'ok' : 'warn') + '">' + state + '</span><br><small>需 ' + pct(c.need) + '% · 金莓 ' + pct(c.gold) + '%</small>';
+      return '<span class="' + (active ? 'ok' : 'warn') + '">' + fruitIcons(state) + '</span><br><small>需 ' + pct(c.need) + '% · '+fruitIcons('金莓')+' ' + pct(c.gold) + '%</small>';
     }
-    return '<span class="bad">不可抓</span><br><small>需 ' + pct(c.need) + '% · 金莓仅 ' + pct(c.gold) + '%</small>';
+    return '<span class="bad">不可抓</span><br><small>需 ' + pct(c.need) + '% · '+fruitIcons('金莓')+'仅 ' + pct(c.gold) + '%</small>';
   }
 
   function isCatchable(r) {
@@ -1410,13 +1429,13 @@
     else if ((res.wild || []).some(function (s) { return s.daily; })) notes.push('<b>每日稀有刷新点</b><br>每天按巴黎日期轮换一个地点，只有当天轮到该地点才会出。');
     if (res.special && res.special.length) {
       notes.push('<b>特殊来源（定点/蛋/蜂蜜树本身不是普通路闪）</b><br>' + res.special.slice(0, 4).map(function (s) {
-        return '<span'+tile.scene(s.ch,s.placeRaw)+'>第' + s.num + '章 ' + esc(s.chapter) + ' · ' + esc(s.place) + '</span>（' + kindText(s.kind) + (s.needs ? '，需 ' + esc(needsText(s.needs)) : '') + '）';
+        return '<span'+tile.scene(s.ch,s.placeRaw)+'>第' + s.num + '章 ' + esc(s.chapter) + ' · ' + esc(s.place) + '</span>（' + kindText(s.kind) + (s.needs ? '，需 ' + conditionIcons(needsText(s.needs)) : '') + '）';
       }).join('<br>') + (res.special.length > 4 ? '<br>…共 ' + res.special.length + ' 处' : ''));
     }
     if (res.wild && res.wild.length) {
       notes.push('<b>野生来源</b><br>' + res.wild.slice(0, 4).map(function (s) {
-        var state = s.locked ? '未解锁：' + (s.quests || []).map(questText).join('、') : (s.daily ? '每日稀有刷新点（按巴黎日期轮换）' : ('天气/时段：' + (s.weights || []).join('/')));
-        return '<span'+tile.scene(s.ch,s.placeRaw)+'>第' + s.num + '章 ' + esc(s.chapter) + ' · ' + esc(s.place) + '</span>（' + esc(state) + '）';
+        var state = s.locked ? '未解锁：' + (s.quests || []).map(questText).join('、') : (s.daily ? '每日稀有刷新点（按巴黎日期轮换）' : '');
+        return '<span'+tile.scene(s.ch,s.placeRaw)+'>第' + s.num + '章 ' + esc(s.chapter) + ' · ' + esc(s.place) + '</span>（' + (state?esc(state):(s.weights||[]).map(habitatIcon).join('/')) + '）';
       }).join('<br>') + (res.wild.length > 4 ? '<br>…共 ' + res.wild.length + ' 处' : ''));
     }
     var allMatches = (res.matches || []).filter(function (m) {
@@ -1500,11 +1519,11 @@
       var dTxt = m.dMin === m.dMax ? String(m.dMin) : (m.dMin + '-' + m.dMax);
       var rTxt = entryRange(m);
       var title = '最近窗口（' + condText(m) + '）' + fmtWindow(m.start, m.end) + '；这是第 ' + m.k + ' 次路闪（搜索时还剩 ' + dTxt + ' 次），进本章时剩 ' + rTxt + ' 次' + (m.count > 1 ? '；合并了 ' + m.count + ' 条同类结果' : '');
-      body += '<tr title="' + esc(title) + '">' +
+      body += '<tr'+tile.scene(m.ch,m.placeRaw)+' title="' + esc(title) + '">' +
         '<td class="k">#' + m.k + markButton(m, targetState, m.index < summary?.wildN) + '</td>' +
         '<td class="r" data-pcp-distance="' + m.dMin + '" data-pcp-max="' + m.dMax + '">' + esc(dTxt) + '</td>' +
         '<td class="r">' + esc(rTxt) + '</td>' +
-        '<td'+tile.scene(m.ch,m.placeRaw)+' title="第' + (m.num || '') + '章 ' + esc(m.chapter) + '"><div class="ch-name">第' + (m.num || '') + '章 ' + esc(m.chapter) + '</div><small>' + esc(m.regionName || '') + '</small></td>' +
+        '<td title="第' + (m.num || '') + '章 ' + esc(m.chapter) + '"><div class="ch-name">第' + (m.num || '') + '章 ' + esc(m.chapter) + '</div><small>' + esc(m.regionName || '') + '</small></td>' +
         '<td>' + esc(m.place) + (m.daily ? ' <i class="pcp-daily" title="每日稀有刷新点">每日</i>' : '') + eventTag(m) + '</td>' +
         '<td class="cond">' + condCell(m) + '</td>' +
         '<td class="mon">' + iconImg(m.id,'mc-inline',true)+monName(m) + ' <small>Lv.' + m.level + '</small></td>' +
@@ -1523,9 +1542,8 @@
     if (targetAllWeather && res.any && res.any.length) {
       anyHtml = '<details class="pcp-src"><summary>所有天气候选（合成） · ' + res.any.length + ' 条</summary><div class="pcp-note">下面只在对应天气池里成立，不是真实天气预报；用于确认哪些章节/地点在哪种天气下可能出「' + esc(res.name || targetState.query) + '」。</div>' +
         '<div class="pcp-anylist">' + res.any.map(function (m) {
-          var wx = (WEATHER_ICON[m.weather] || '') + (WEATHER_ZH[m.weather] || m.weather);
-          var ph = (PHASE_ICON[m.phase] || '') + (m.phase === 'morning' ? '早晨' : m.phase === 'night' ? '夜晚' : '白天');
-          return '<span class="pcp-anyitem"><span'+tile.scene(m.ch,m.placeRaw)+'>'+iconImg(m.id,'mc-inline',true)+ esc(m.regionName + ' · 第' + m.num + '章 ' + m.chapter + ' · ' + m.place) + '</span> · ' + esc(wx) + ' · ' + esc(ph) + ' · #' + m.k + ' · ' + (isCatchable(m) ? '可抓' : '不可抓') + '</span>';
+          const wx=habitatIcon(m.weather),ph=habitatIcon(m.phase);
+          return '<span'+tile.scene(m.ch,m.placeRaw,'pcp-anyitem')+'><span>'+iconImg(m.id,'mc-inline',true)+ esc(m.regionName + ' · 第' + m.num + '章 ' + m.chapter + ' · ' + m.place) + '</span> · ' + wx + ' · ' + ph + ' · #' + m.k + ' · ' + (isCatchable(m) ? '可抓' : '不可抓') + '</span>';
         }).join('') + '</div></details>';
     }
     wrap.innerHTML = srcHtml + head + body + '</tbody></table>' + anyHtml;
@@ -1608,7 +1626,7 @@
       baseN:meta.wildN, r:m.rMin ?? m.r, rMax:m.rMax, berry:meta.berry, needsStar:m.needsStar,
       roll:m.roll, nanab:m.nanab, region:m.region, regionName:m.regionName,
       capture:m.catch && {best:m.catch.best, dup:m.catch.dup, base:m.catch.base, maxRoll:m.catch.maxRoll},
-      num:m.num, chapter:m.chapter, place:m.place, phase:m.phase, weather:m.weather
+      ch:m.ch, placeRaw:m.placeRaw, num:m.num, chapter:m.chapter, place:m.place, phase:m.phase, weather:m.weather
     });
     if (marks.length > 30) marks.shift();
     saveMarks();
@@ -1682,8 +1700,8 @@
     const m = first.m;
     if (!document.getElementById('pcp-track-name')) banner.innerHTML = '<div><b id="pcp-track-name"></b><span id="pcp-track-place"></span><small id="pcp-track-fruit"></small></div><button type="button" title="取消当前标记" aria-label="取消当前标记">×</button>';
     document.getElementById('pcp-track-name').textContent = '★ ' + m.name + ' · ' + count(first);
-    document.getElementById('pcp-track-place').textContent = dest(m) + ' · ' + condText(m);
-    document.getElementById('pcp-track-fruit').textContent = first.note;
+    document.getElementById('pcp-track-place').innerHTML = esc(dest(m)) + ' · ' + conditionIcons(condText(m));
+    document.getElementById('pcp-track-fruit').innerHTML = fruitIcons(first.note);
     banner.querySelector('button').dataset.mk = m.key;
     nb.textContent = '共 ' + infos.length + ' 只';
     tg.textContent = marksOpen ? '▴' : '▾';
@@ -1691,10 +1709,10 @@
     if (!marksOpen) { list.replaceChildren(); return; }
     list.innerHTML = '<div class="pcp-hud-list-head"><span>已标记 ' + infos.length + ' 只</span><span>最近目标优先</span></div>' + infos.map(it => {
       const x = it.m;
-      return '<div class="pcp-mark-item">' + iconImg(x.id, 'pcp-mark-icon', true) +
+      return '<div'+tile.scene(x.ch,x.placeRaw,'pcp-mark-item')+'>' + iconImg(x.id, 'pcp-mark-icon', true) +
         '<div class="pcp-mark-body"><b>' + monName(x) + ' Lv.' + esc(x.level ?? '?') + '</b> <span>' + esc(count(it)) + '</span>' +
-        '<small>' + esc(dest(x)) + '</small><small>第 ' + esc(x.k) + ' 次路闪 · ' + esc(condText(x)) + ' · 进章时剩 ' + esc(entryRange(x)) + ' 次</small>' +
-        '<small class="' + (it.invalid || it.alert ? 'warn' : '') + '">' + esc(it.note) + '</small></div>' +
+        '<small>' + esc(dest(x)) + '</small><small>第 ' + esc(x.k) + ' 次路闪 · ' + conditionIcons(condText(x)) + ' · 进章时剩 ' + esc(entryRange(x)) + ' 次</small>' +
+        '<small class="' + (it.invalid || it.alert ? 'warn' : '') + '">' + fruitIcons(it.note) + '</small></div>' +
         '<button type="button" class="pcp-mark-del" data-mk="' + esc(x.key) + '" title="取消标记">×</button></div>';
     }).join('');
     placeHudList();
@@ -1816,7 +1834,7 @@
       var done = !!c.done;
       var locked = !!c.locked;
       return '<div class="pcp-sp-card' + (done ? ' done' : '') + '">' +
-        '<button type="button" data-special aria-expanded="false" class="pcp-sp-title">'+iconImg(c.id,'mc-art',false)+monName(c)+
+        '<button type="button" data-special aria-expanded="false"'+tile.scene(c.chapter,c.place,'pcp-sp-title')+'>'+iconImg(c.id,'mc-art',false)+monName(c)+
         '<small>' + (it.extra ? '<span class="pcp-sp-tag extra">稀有天气野生</span>' : '<span class="pcp-sp-tag">一次性定点</span>') +
         (done ? '<span class="pcp-sp-done">已完成</span>' : (locked ? '<span class="pcp-sp-done">前置未完成</span>' : '')) + '</small></button><div hidden>' +
         '<div class="pcp-sp-meta">' + esc(meta.join(' · ')) + (cond ? ' · ' + esc(cond) : '') + '</div>' +
@@ -2114,11 +2132,13 @@
     if (pokeblockState && pokeblockState.rows) {
       r = pokeblockState.rows.filter(function (x) { return String(x.uid) === String(pbMonUid); })[0] || null;
     }
+    if (pbIgnoreFinished && r?.finished) r = null;
     el.innerHTML = r ? ('已选：<b>' + monName(r) + ' Lv.' + r.level + '</b> · ' + paintNature(esc(r.tasteText))) : '未选择宝可梦';
   }
   function pbFilteredRows() {
     return ((pokeblockState && pokeblockState.rows) || []).filter(function (r) {
       if (pbQuery && !pbMatch(r, pbQuery)) return false;
+      if (pbIgnoreFinished && r.finished) return false;
       if (pbShinyOnly && !r.shiny) return false;
       if (pbLegendOnly && !r.legendary) return false;
       return true;
@@ -2211,7 +2231,7 @@
     var el = document.getElementById('pcp-ts-detail');
     if (!el) return;
     var d = pokeblockState && pokeblockState.detail;
-    if (!d) { el.innerHTML = ''; return; }
+    if (!d || (pbIgnoreFinished && pokeblockState.rows.some(r=>r.uid===d.uid && r.finished))) { el.innerHTML = ''; return; }
     var html = '<div class="pcp-ts-plan"><b>' + monName(d) + ' Lv.' + d.level + '</b> · ' + esc(d.tasteText) + ' · ' + esc(d.nature || '') + '<br>';
     html += '目标：' + (d.mode === 'exact' ? '负面 -' : '只要求负面 -') + (STAT_ZH[d.hate] || d.hate) +
       (d.mode === 'exact' ? '，正面 +' + (STAT_ZH[d.like] || d.like) : '') + '<br>';
@@ -2289,9 +2309,9 @@
       var late = planMeta && distNow != null && r.rMin > distNow;
       var catchTxt = catchCell(r);
       var title = '最近窗口（' + condText(r) + '）' + fmtWindow(r.start, r.end) + (late ? '；本次闪光只剩 ' + distNow + ' 次，赶不上这个节点' : (planMeta ? '；等倒计时到 ' + rTxt + ' 再进本章' : '')) + (r.evo ? '；该等级可进化，实际有概率是进化型（捕获率更低）' : '');
-      return '<tr class="' + (late ? 'late' : '') + '" title="' + esc(title) + '">' +
+      return '<tr'+tile.scene(r.ch,r.placeRaw,late?'late':'')+' title="' + esc(title) + '">' +
         '<td class="r">' + esc(rTxt) + markButton({...r, index:planMeta.index, k:1}, planMeta, late || stale) + '</td>' +
-        '<td'+tile.scene(r.ch,r.placeRaw)+'><div class="ch-name">第' + (r.num || '') + '章 ' + esc(r.chapter) + '</div><small>' + esc(r.regionName || '') + '</small></td>' +
+        '<td><div class="ch-name">第' + (r.num || '') + '章 ' + esc(r.chapter) + '</div><small>' + esc(r.regionName || '') + '</small></td>' +
         '<td>' + esc(r.place) + eventTag(r) + '</td>' +
         '<td class="cond">' + condCell(r) + '</td>' +
         '<td class="mon">' + iconImg(r.id,'mc-inline',true)+monName(r) + ' <small>Lv.' + r.level + (r.evo ? ' · 可进化' : '') + '</small></td>' +

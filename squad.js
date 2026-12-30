@@ -242,10 +242,10 @@
             '<table><thead><tr><th>章节</th><th>秒/轮</th><th>金币/轮</th><th>金币/时</th><th>胜/败</th></tr></thead><tbody>'+
             routes.map(r=>{
               const t=pace.times[r.ch];
-              if(!t?.base)return '<tr><td'+tile.scene(r.ch)+'>'+esc(label(r))+'</td><td colspan="4">未通关或无数据</td></tr>';
+              if(!t?.base)return '<tr'+tile.scene(r.ch)+'><td>'+esc(label(r))+'</td><td colspan="4">未通关或无数据</td></tr>';
               const interval=Math.max(1,Math.ceil((data.cooldown-t.extra)/t.base));
               const time=t.base+t.extra/interval, amount=t.coins+t.townMoney/interval;
-              return '<tr><td'+tile.scene(r.ch)+'>'+esc(label(r))+'</td><td>'+time.toFixed(1)+'</td><td>'+fmt(Math.round(amount))+
+              return '<tr'+tile.scene(r.ch)+'><td>'+esc(label(r))+'</td><td>'+time.toFixed(1)+'</td><td>'+fmt(Math.round(amount))+
                 '</td><td>'+fmt(Math.round(amount*3600/time))+'</td><td>'+t.samples+'/'+t.losses+'</td></tr>';
             }).join('')+'</tbody></table>';
         }catch(e){
@@ -296,7 +296,7 @@
               '<p>预计买入 '+esc(names[bought.key]||bought.key)+'糖×'+fmt(r.purchased)+'，折合 '+fmt(r.purchased*bought.xp)+' XP。花费 '+fmt(r.spent)+'，余 '+fmt(r.gross-r.spent)+' 金币。</p>':'';
             const laps=x=>x.complete?fmt(x.lap):'超过 10 万';
             $('out').innerHTML=(members.some(m=>m.cap<100)?'<div class="pg-warn">有队员尚未解锁 100 级，按解除上限后估算。</div>':'')+
-              '<div class="pg-pick"><b'+tile.scene(r.ch)+'>'+esc(label(r))+'</b><strong>'+laps(r)+' 轮</strong><span>'+
+              '<div'+tile.scene(r.ch,null,'pg-pick')+'><b>'+esc(label(r))+'</b><strong>'+laps(r)+' 轮</strong><span>'+
               (r.complete?'约 '+(r.elapsed/3600).toFixed(1)+' 小时 · ':'')+'平均 '+r.seconds.toFixed(1)+' 秒/轮'+(r.towns?' · 每 '+r.cooldown+' 轮计一次城镇机会':'')+'</span></div>'+
               '<p>'+currency+'</p>'+purchase+
               '<div class="pg-note">章节试跑共 '+r.samples+' 次通关，'+r.losses+' 次失败。失败只计耗时。未计临时增益、其他开销和升阶时间。</div>'+
@@ -312,7 +312,7 @@
                   return '<article class="hub-route"><strong>'+h.rank+' 阶 '+tile.gems(u.m)+'　Lv.'+h.start+' → 100</strong><p><b>对战</b> '+(h.at===h.begin?'无需额外刷取':'第 '+(h.begin+1)+'–'+h.at+' 轮，期间按掉落用糖')+'</p><p><b>'+tile.item('exp-candy-big','固定经验糖')+'</b> '+usage+'</p><p><b>'+tile.item('rare-candy','神奇糖果')+'</b> '+(h.rare?round(h.at)+'，从 Lv.'+(100-h.rare)+' 起吃 '+h.rare+' 颗':'本阶不使用')+'</p></article>';
                 }).join('')+'</details>').join('')+
               '<table><thead><tr><th>候选章节</th><th>秒/轮</th><th>金币/轮</th><th>每百轮掉糖</th><th>轮数 / 小时</th></tr></thead><tbody>'+
-              runs.map(x=>'<tr><td'+tile.scene(x.ch)+'>'+esc(label(x))+'</td><td>'+x.seconds.toFixed(1)+'</td><td>'+(x.hasMoney?fmt(Math.round(x.income)):'—')+'</td><td>'+
+              runs.map(x=>'<tr'+tile.scene(x.ch)+'><td>'+esc(label(x))+'</td><td>'+x.seconds.toFixed(1)+'</td><td>'+(x.hasMoney?fmt(Math.round(x.income)):'—')+'</td><td>'+
                 (x.towns==null?'未知':list(x.rates.map(v=>Math.round(v*100/x.cooldown*10)/10)))+'</td><td>'+laps(x)+(x.complete?'<br>'+(x.elapsed/3600).toFixed(1)+' h':'')+'</td></tr>').join('')+
               '</tbody></table><div class="pg-note">战斗经验按每只队员独立获得，伙伴另计倍率和累计奖励。按均值累计城镇掉落，整颗后分给预计剩余击倒较多的成员。按普通自动循环估算，使用游戏每步默认时长和当前速度，实际动画与操作可能不同。联盟自动计时按全段。只比较高收益候选及已解锁的指定章节。掉落随机，按实际库存重算。</div>';
           } catch(e){$('out').textContent=e.message;}

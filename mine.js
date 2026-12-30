@@ -95,7 +95,7 @@
   let seq=0;
   port.onmessage=async({data:m})=>{
     if(m.ready)return;
-    if(m.finishProof){sbPort?.postMessage({type:'finish-proof'});return}
+    if(m.proofControl==='pause'||m.proofControl==='resume'){sbPort?.postMessage({type:m.proofControl+'-proof'});return}
     if(m.cancelProof){sbPort?.postMessage({type:'cancel-proof'});return}
     if(!m.sim){pending.get(m.id)?.(m.data);return}
     try{
@@ -336,7 +336,7 @@ function mount(readSave,iconImg){
       for(const [k,title] of [['off','快速规划'],['sample','候选验证']])
         choice(mode,title,verify===k,running,()=>{verify=k;stamp='';void perform('filter')});
       card.append(mode);
-      if(verify==='sample')card.append(create('div','按选定目标验证候选方案。不限时，搜索中可随时采用当前最优。','day-note'));
+      if(verify==='sample')card.append(create('div','候选验证不限时，可暂停查看或保存当前最优，再继续搜索。刷新页面只保留已保存的方案。','day-note'));
     }
     function proofPanel(p,stale){
       const card=create('div',null,'mine-proof');
@@ -428,7 +428,7 @@ function mount(readSave,iconImg){
       return [geos&&'晶洞　'+geos,sweets&&'糖果　'+sweets].filter(Boolean).join('\n')||'预计无晶洞或糖果';
     }
     function dayClock(e,d,stale){
-      if(!stale&&e.at<=d.anchor)return '现在';
+      if(!stale&&!d.projected&&e.at<=d.anchor)return '现在';
       const dt=new Date(e.at);
       return (dt.toDateString()!==new Date(d.anchor).toDateString()?'次日 ':'')+
         [dt.getHours(),dt.getMinutes(),dt.getSeconds()].map(x=>String(x).padStart(2,'0')).join(':');
@@ -456,7 +456,7 @@ function mount(readSave,iconImg){
       if(held.length)box.append(create('div',held.map(e=>(e.bay+1)+' 号栏'+e.theme+'留到第 '+e.index+' 趟，预计至尊 ×'+tick(e.loot[4])).join('。'),'day-meta'));
       if(d.timeSaved>=60000)box.append(create('div','保留晶洞收益，提前 '+spanTime(d.timeSaved)+' 收齐','day-gain'));
       const overnight=d.events.filter(e=>e.back&&!e.active&&e.at>=d.deadline).length;
-      if(overnight)box.append(create('div',overnight+' 趟跨游戏日收回，均在重置前出发，计入今天的派遣次数。','day-meta'));
+      if(overnight)box.append(create('div',overnight+' 趟跨游戏日收回，计入出发当天的派遣次数。','day-meta'));
       return box;
     }
     function branchRow(b,showNext){
@@ -581,22 +581,95 @@ function mount(readSave,iconImg){
         }
       }
     }
+    // Large snapshots live in a separate IndexedDB store, so they cannot
+    // exhaust the game's localStorage budget. Serialize each owner's edits.
+    const planNames=['方案一','方案二','方案三','方案四','方案五'];
+    let plans=[],viewId='',writing=false;
+    function planStore(owner,edit){
+      return new Promise((resolve,reject)=>{
+        if(!owner){reject(Error('请先载入存档'));return}
+        const open=indexedDB.open('mintcat-underground',1);
+        open.onupgradeneeded=()=>open.result.createObjectStore('routes');
+        open.onerror=()=>reject(open.error);
+        open.onsuccess=()=>{
+          const db=open.result;
+          const tx=db.transaction('routes',edit?'readwrite':'readonly');
+          const store=tx.objectStore('routes'),request=store.get(owner);
+          let list=[];
+          tx.oncomplete=()=>{db.close();resolve(list)};
+          tx.onabort=()=>{db.close();reject(tx.error)};
+          request.onsuccess=()=>{
+            list=(Array.isArray(request.result)?request.result:[]).filter(x=>x?.plan?.day&&Array.isArray(x.plan.events)).slice(0,5);
+            if(edit){edit(list);store.put(list,owner)}
+          };
+        };
+      });
+    }
+    async function changePlan(plan,removeId){
+      const owner=trainer;
+      if(writing||owner!==who())return;
+      writing=true;
+      const id=crypto.randomUUID();
+      try{
+        const updated=await planStore(owner,list=>{
+          if(removeId){
+            const i=list.findIndex(x=>x.id===removeId);
+            if(i!==-1)list.splice(i,1);
+          }else if(list.length<5)list.push({id,plan});
+        });
+        if(owner!==trainer||owner!==who())return;
+        plans=updated;
+        if(viewId&&!plans.some(x=>x.id===viewId))viewId='';
+        if(lastData)render(lastData,true);
+        status.textContent=removeId?'已删除方案。':plans.some(x=>x.id===id)?'已保存到本机，点击方案按钮可查看，再点一次返回。':'已保存五个方案，请先删除一个。';
+      }catch{if(owner===trainer)status.textContent='无法保存或删除方案，请检查浏览器是否允许本地存储。'}
+      finally{if(owner===trainer)writing=false}
+    }
     function dailyPanel(data){
-      const d=data.daily,running=data.progress!=null,only=(d?.goal||goal)==='supreme',stale=data.dailyStale;
-      const card=foldSection(stale?'上次排程':'今日排程',d?'已排 '+d.n+' 趟 · '+d.events.length+' 步':'全仓库配队 · 最多 10 趟','day-route',true);
+      const calculating=data.progress!=null, running=calculating||data.paused;
+      const selected=plans.find(x=>x.id===viewId),d=selected?.plan||data.daily;
+      const tomorrow=d?.projected&&d.day>data.day;
+      const only=(d?.goal||goal)==='supreme',stale=selected?d.day!==data.day&&!tomorrow:data.dailyStale;
+      const title=selected?planNames[plans.indexOf(selected)]+' · '+d.day:stale?'上次排程':(calculating?data.tomorrow:tomorrow)?'明日排程':'今日排程';
+      const card=foldSection(title,d?'已排 '+d.n+' 趟 · '+d.events.length+' 步':'全仓库配队 · 最多 '+data.perDay+' 趟','day-route',true);
       card.classList.add('day-panel');
-      const tools=create('div',null,'day-tools'),label=create('label',null,'pcp-day-switch');
-      const box=create('input'),run=create('button',data.dailyRunning?'正在规划…':d?'重新规划':'规划今日','primary');
+      const tools=create('div',null,'day-tools'),label=create('label',null,'pcp-day-switch'),box=create('input');
       box.id='mine-supreme-only';box.type='checkbox';box.checked=goal==='supreme';box.disabled=running;box.setAttribute('role','switch');
       label.append(box,create('span','至尊优先'));
-      run.type='button';run.id='mine-day-plan';run.disabled=running||(!data.left&&!data.active.length);
-      run.onclick=()=>{run.disabled=true;void perform('daily')};
-      tools.append(label,run);card.append(tools);filters(card,running,box);verificationControls(card,running);
+      const save=create('button','保存方案','day-save');
+      save.id='mine-save';save.type='button';
+      save.disabled=calculating||!!selected||!d?.n||plans.length>=5;
+      save.title=plans.length>=5?'已保存五个方案，请先删除一个':'保存当前排程到本机';
+      save.onclick=()=>void changePlan(d);
+      tools.append(label,save);
+      const shelf=create('div',null,'mine-saved');
+      for(const [i,x] of plans.entries()){
+        const pair=create('div',null,'mine-slot');
+        const show=create('button',planNames[i]),del=create('button','×');
+        show.type=del.type='button';show.title=x.plan.day+' · '+x.plan.n+' 趟';
+        show.disabled=calculating;show.setAttribute('aria-pressed',String(x===selected));
+        show.onclick=()=>{viewId=x===selected?'':x.id;render(lastData,true)};
+        del.setAttribute('aria-label','删除'+planNames[i]);del.onclick=()=>void changePlan(null,x.id);
+        pair.append(show,del);shelf.append(pair);
+      }
+      if(plans.length)tools.append(shelf);
+      const actions=create('div',null,'mine-dates');
+      for(const next of [true,false]){
+        const button=create('button',calculating&&!!data.tomorrow===next?'正在规划…':next?'规划明日':'规划今日','primary');
+        button.type='button';button.id=next?'mine-tomorrow':'mine-day-plan';
+        button.disabled=running||(next?data.left!==0:data.left===0);
+        if(next)button.title='今日派遣次数用完后即可预排下一游戏日，无需等队伍收回';
+        button.onclick=()=>{button.disabled=true;viewId='';void perform('daily',{tomorrow:next})};
+        actions.append(button);
+      }
+      tools.append(actions);card.append(tools);filters(card,running,box);verificationControls(card,running);
       const note=(s,cls='day-note')=>card.append(create('div',s,cls));
+      if(selected)note('正在查看已保存的排程，时间和队员以保存时为准。再次点击所选方案可返回。','day-meta');
+      if(tomorrow)note('预排 '+d.day+' · 按游戏日重置并收回在途队伍后出发。按当前仓库和好友估算，届时请核对矿道、队员及掉落。','day-meta');
       if(data.cloud)note('联网派遣可能使用服务器随机值。可达楼层和掉落为本地估算，出发后请看在途记录。');
       note(data.loanCount?'已纳入 '+data.loanCount+' 只好友宝可梦，每队最多借 1 只。好友加成只影响金币、道具和碎片，排程按基础收益计算。':
         data.friendsLoaded?'暂无符合条件的好友宝可梦。':'好友列表尚未载入。想借用时，请先打开游戏好友页，再点规划。');
-      note('不限收回时间 · 在游戏日重置前出发，次日收回也算今天的次数。');
+      note('派遣次数以出发时的游戏日为准，跨日收回不额外扣次数。');
       const comparisons=data.active.filter(a=>a.note);
       if(comparisons.length){
         const review=create('div',null,'pcp-day-review');
@@ -610,7 +683,7 @@ function mount(readSave,iconImg){
       }
       if(stale){
         card.classList.add('pcp-schedule-stale');
-        note('状态或设置已变，下面是上次排程。请点「重新规划」应用新设置。','day-warn');
+        note('状态或设置已变，请按当前游戏日重新规划。','day-warn');
       }
       if(!d){
         if(only)note('优先试算透视范围内 300 层及以上的至尊，再比较全天收益。当前模拟到 '+scanDepth+' 层。');
@@ -618,12 +691,12 @@ function mount(readSave,iconImg){
           !data.left?'今日派遣次数已用完。':(goal==='pick'?'优先 '+goalName(quality,type)+'。':only?(verify==='off'?tierHint:proofHint):'按晶洞和糖果总数选队。')+'仅点击按钮时规划。');
         return card;
       }
-      if(d.proof)card.append(proofPanel(d.proof,stale));
+      if(d.proof)card.append(proofPanel(d.proof,stale||!!selected||data.paused));
       if(d.goal==='pick')note(goalName(d.quality,d.type)+' · 按新派遣均值估计命中 '+tick(d.desired)+' 个，属性按开洞序列推算。');
       const sends=d.events.filter(e=>!e.back);
       const lastGem=sends.findLastIndex(e=>sumLoot(e.loot,0)>0);
       if(d.n){
-        card.append(dayTiming(d,stale));
+        card.append(dayTiming(d,stale||!!selected));
         if(only)note(d.proof&&!d.proof.error?proofHint:tierHint);
         if(lastGem+1<sends.length)note('第 '+sends[lastGem+1].index+' 趟起预计都没有晶洞。只收晶洞可省下 '+(sends.length-lastGem-1)+' 次派遣，已出发的队伍仍需收回。','day-warn');
         if(lastGem>0&&sends.slice(0,lastGem).some(e=>!sumLoot(e.loot,0)))note('中途有预计无晶洞的趟次。跳过会改变后续掉落顺序，请重新规划。','day-warn');
@@ -682,7 +755,7 @@ function mount(readSave,iconImg){
         const strip=create('div',null,'day-sequence');
         for(const e of d.events){
           const entry=create('span',(e.back?'收回':'派')+(e.bay+1)+'号'+(e.active||e.known?'':'*'),e.back?'is-back':'');
-          entry.title=dayClock(e,d,stale)+' · '+e.theme;strip.append(entry);
+          entry.title=dayClock(e,d,stale||!!selected)+' · '+e.theme;strip.append(entry);
         }
         order.append(strip,create('div','* 表示矿道待抽取。只执行实际矿道对应的一行，归来后再收回。','day-note'));
         card.append(order);
@@ -693,10 +766,10 @@ function mount(readSave,iconImg){
           const h=create('div',null,'day-head');
           h.append(create('strong',(idx===0&&!stale?'下一步 · ':'')+(e.back?'收回':'派遣')+' '+(e.bay+1)+' 号栏'),
             create('span',e.active?'已出发':('第 '+e.index+' 趟')+(e.known?'':' · 待抽')),
-            create('time',dayClock(e,d,stale)));
+            create('time',dayClock(e,d,stale||!!selected)));
           if(!e.back&&e.branches?.length){
             const actions=create('div',null,'day-actions'),button=create('button','一键组队','day-assemble');
-            button.type='button';button.disabled=running;
+            button.type='button';button.disabled=calculating||d.day!==data.day;
             button.title='在游戏派遣页选择队员和起点，确认派遣由你完成';
             const msg=create('div',null,'day-meta');
             msg.setAttribute('role','status');
@@ -777,13 +850,15 @@ function mount(readSave,iconImg){
     const validScanTrips=v=>Number.isInteger(v)&&v>=5&&v<=50?v:10;
 
     function loadTrainer(){
+      plans=[];viewId='';writing=false;
       trainer=who();request++;stamp='';reading=false;lastData=null;selectedDay='';detailState.clear();
       foldStates.clear();expandedXray.clear();setClock(null);
       results.replaceChildren();status.textContent='';settingsReady=false;
       const owner=trainer;
       scanTrips=10;verify='off';scanDepth=450;quality=4;type='';goal='supreme';
-      return prefs.get(['gemQuality','gemType','mineScanDepth',scanDepthKey,scanTripsKey,foldKey,'mineSupremeOnly']).then(data=>{
+      return Promise.all([prefs.get(['gemQuality','gemType','mineScanDepth',scanDepthKey,scanTripsKey,foldKey,'mineSupremeOnly']),planStore(owner).catch(()=>[])]).then(([data,saved])=>{
       if(owner!==trainer)return;
+      plans=saved;viewId=plans.at(-1)?.id||'';
 
       if(data.mineSupremeOnly===false){
         quality=[-1,0,1,2,3,4].includes(data.gemQuality)?data.gemQuality:-1;
@@ -808,7 +883,7 @@ function mount(readSave,iconImg){
     let settings=loadTrainer();
     const accept=create('button','采用当前最优','primary');
     accept.id='mine-accept';accept.hidden=true;accept.type='button';
-    accept.onclick=()=>{accept.disabled=true;void perform('finish')};
+    accept.onclick=()=>{accept.disabled=true;viewId='';void perform(lastData?.paused?'resume':'pause')};
     stopButton.before(accept);
     const scroll=module.querySelector('.pg-scroll');
     let touching=false,lastMotion=0;
@@ -830,7 +905,10 @@ function mount(readSave,iconImg){
     }
     function render(data,passive=false){
       const mark=passive?bookmark():null;
-      accept.hidden=!data?.ready;accept.disabled=!data?.ready;
+      accept.hidden=!(data?.sampling&&(data?.ready||data?.paused));accept.disabled=!!data?.pausing;
+      accept.textContent=data?.paused?'继续计算':data?.pausing?'正在暂停…':'暂停并采用当前最优';
+      stopButton.textContent=data?.paused?'结束验证':data?.sampling?'暂停计算':'停止计算';
+      stopButton.disabled=!!data?.pausing;
       if(!data?.progressOnly)lastData=data;
       if(data?.error||!data){
         status.textContent=data?.error||'还没连接到游戏页。';
@@ -844,7 +922,9 @@ function mount(readSave,iconImg){
       const runModeNote=running?(data.workers>1?data.workers+' 核并行精准计算中…':'精准计算中…'):'';
       status.textContent=[
         data.dailyRunning?(data.dailyStage||"准备十趟规划")+"…":runModeNote,data.notice].filter(Boolean).join(' ');
-      stopButton.hidden=progressRow.hidden=!running;
+      if(data.paused)status.textContent=data.daily?'已暂停，当前最优方案可查看或保存。继续计算会接着本次进度搜索。':'已暂停，还没有可用方案。点击继续计算。';
+      progressRow.hidden=!running;
+      stopButton.hidden=!data.paused&&(!running||data.sampling&&data.ready);
       setClock(running?data.startedAt:null);
       completedTime.hidden=running||!Number.isFinite(data.elapsedMs);
       if(!completedTime.hidden)showTime(finished,data.elapsedMs);
@@ -853,6 +933,7 @@ function mount(readSave,iconImg){
         percent.textContent=data.progress+'%';
       }
       if(data.progressOnly)return;
+      const savedLeft=module.querySelector('.mine-saved')?.scrollLeft;
       const prevScroll=module.querySelector('.pg-scroll').scrollTop;
 
 
@@ -993,6 +1074,8 @@ function mount(readSave,iconImg){
       // resize everything above the viewport one microtask later.
       module.closest('#pcp-panel')?.pcpFoldNotes?.(results);
       const target=mark&&scroll.querySelectorAll(mark.selector)[mark.i];
+      const shelf=module.querySelector('.mine-saved');
+      if(shelf&&savedLeft)shelf.scrollLeft=savedLeft;
       scroll.scrollTop=target&&target.getClientRects().length?
         scroll.scrollTop+target.getBoundingClientRect().top-scroll.getBoundingClientRect().top-mark.y:prevScroll;
     }
@@ -1014,7 +1097,7 @@ function mount(readSave,iconImg){
       if(options.passive&&!response?.progressOnly&&(touching||performance.now()-lastMotion<230)){stamp='';return}
       render(response,!!options.passive);
     }
-    stopButton.onclick=()=>void perform('stop');
+    stopButton.onclick=()=>void perform(lastData?.sampling&&!lastData.paused?'pause':'stop');
     return {refresh:()=>perform('status',{passive:true})};
   }
   return setup(send);
