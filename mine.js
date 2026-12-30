@@ -30,6 +30,7 @@
             }
             if(msg.type==='idle-reset'){
               sbBundle='';
+              portToGame.postMessage({poolIdle:true});
               return;
             }
             const cb=sbPending.get(msg.id);
@@ -92,6 +93,7 @@
     async set(data){for(const [k,v] of Object.entries(data))localStorage.setItem(preferenceKey(k),JSON.stringify(v))}
   };
   const {port1:port,port2}=new MessageChannel(),pending=new Map();
+  const portToGame=port;
   let seq=0;
   port.onmessage=async({data:m})=>{
     if(m.ready)return;
@@ -683,7 +685,7 @@ function mount(readSave,iconImg){
       }
       if(stale){
         card.classList.add('pcp-schedule-stale');
-        note('状态或设置已变，请按当前游戏日重新规划。','day-warn');
+        note(d?.baseline!=null?'本方案按验证开始时的条件计算。当前状态有变化，派遣前请核对。':'状态或设置已变，请按当前游戏日重新规划。','day-warn');
       }
       if(!d){
         if(only)note('优先试算透视范围内 300 层及以上的至尊，再比较全天收益。当前模拟到 '+scanDepth+' 层。');
@@ -691,6 +693,7 @@ function mount(readSave,iconImg){
           !data.left?'今日派遣次数已用完。':(goal==='pick'?'优先 '+goalName(quality,type)+'。':only?(verify==='off'?tierHint:proofHint):'按晶洞和糖果总数选队。')+'仅点击按钮时规划。');
         return card;
       }
+      if(d.baseline!=null)note('按 '+d.day+' 的出发时间估算，继续计算沿用原队员和矿道。','day-meta');
       if(d.proof)card.append(proofPanel(d.proof,stale||!!selected||data.paused));
       if(d.goal==='pick')note(goalName(d.quality,d.type)+' · 按新派遣均值估计命中 '+tick(d.desired)+' 个，属性按开洞序列推算。');
       const sends=d.events.filter(e=>!e.back);
@@ -922,7 +925,7 @@ function mount(readSave,iconImg){
       const runModeNote=running?(data.workers>1?data.workers+' 核并行精准计算中…':'精准计算中…'):'';
       status.textContent=[
         data.dailyRunning?(data.dailyStage||"准备十趟规划")+"…":runModeNote,data.notice].filter(Boolean).join(' ');
-      if(data.paused)status.textContent=data.daily?'已暂停，当前最优方案可查看或保存。继续计算会接着本次进度搜索。':'已暂停，还没有可用方案。点击继续计算。';
+      if(data.paused)status.textContent=data.daily?'已暂停，可查看或保存当前最优方案。未派遣、召回或收回队伍时，可按开始时的条件继续计算。':'已暂停，还没有可用方案。点击继续计算。';
       progressRow.hidden=!running;
       stopButton.hidden=!data.paused&&(!running||data.sampling&&data.ready);
       setClock(running?data.startedAt:null);

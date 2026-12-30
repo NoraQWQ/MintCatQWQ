@@ -64,14 +64,13 @@
     dialog.id='pcp-news';dialog.setAttribute('aria-labelledby','pcp-news-title');
     dialog.innerHTML='<div class="news-top"><span>薄荷猫QWQ</span><b></b><button type="button" aria-label="关闭更新公告">×</button></div>'+
       '<h2 id="pcp-news-title">更新公告</h2>'+
-      '<section><strong>地下通道</strong><p>今天的派遣次数用完后就能点「规划明日」，不用等队伍收回。按重置后先收齐旧队再出发估算，请核对实际矿道和队员。</p></section>'+
-      '<section><strong>保存与继续</strong><p>点「保存方案」可在本机留存五份排程，点方案查看，点 × 删除。候选验证可暂停查看当前最优，再点「继续计算」。刷新页面后保留已保存的方案，搜索进度仅限当前页面。</p></section>'+
-      '<section><strong>图鉴与性格</strong><p>图鉴六项种族值改用彩色条对比。性格页点「忽略成品」可隐藏正面加成已达 +20% 的宝可梦。首页昵称补上 #编号。</p></section>'+
-      '<section><strong>路闪与进阶</strong><p>天气、时段、金莓和蕉香果改用图标，章节背景铺满结果行。仍可按天气或时段名称搜索。</p></section>'+
+      '<section><strong>候选验证续算</strong><p>暂停后点「继续计算」，沿用开始时的仓库、矿道、时间和搜索进度。升级、捕捉、开晶洞或游戏日变化都不会打断续算。</p></section>'+
+      '<section><strong>派遣提醒</strong><p>新派遣、召回或收回队伍后需要重新规划。原条件下的方案仅供参考，出发前请核对时间和队员。刷新前可点「保存方案」，搜索进度仅在本页保留。</p></section>'+
+      '<section><strong>星桃果图标</strong><p>顶部的闪光剩余次数、果效时间和库存，以及路闪的倍率按钮都换成了星桃果图标。</p></section>'+
       '<small>作者 NoraQWQ · 以后点击插件顶部的版本号，可以再次查看公告。</small>'+
       '<button type="button" class="news-ok" autofocus>我知道了</button>';
     dialog.querySelector('b').textContent='v'+version;
-    const icons=['geode-legendary','icon48','rare-candy','explorer-kit'];
+    const icons=['geode-legendary','explorer-kit','icon48'];
     dialog.querySelectorAll('section').forEach((row,i)=>row.prepend(itemImage(icons[i])));
     panel.append(dialog);
     let seen=false;

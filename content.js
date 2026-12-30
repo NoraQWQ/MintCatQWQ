@@ -55,8 +55,8 @@
     return nanabState(row) === 'need';
   }
   function fruitIcons(text) {
-    const berries={'金莓':'golden-razz-berry','蕉香果':'nanab-berry','普通蔓莓果':'razz-berry'};
-    return esc(text).replace(/金莓|蕉香果|普通蔓莓果/g,name=>'<img class="mc-fruit" src="/assets/items/'+berries[name]+'.png" alt="'+name+'" title="'+name+'">');
+    const berries={'星桃果':'starf-berry','金莓':'golden-razz-berry','蕉香果':'nanab-berry','普通蔓莓果':'razz-berry'};
+    return esc(text).replace(/星桃果|金莓|蕉香果|普通蔓莓果/g,name=>'<img class="mc-fruit" src="/assets/items/'+berries[name]+'.png" alt="'+name+'" title="'+name+'">');
   }
   function nanabTag(row, wildPrefix) {
     var st = nanabState(row);
@@ -685,7 +685,7 @@
       '    <select id="pcp-region"></select>',
       '    <input id="pcp-search" type="text" placeholder="搜索精灵 / 地点">',
       '    <select id="pcp-rarity" title="按稀有度筛选"><option value="">全部稀有度</option><option value="common">普通</option><option value="uncommon">少见</option><option value="rare">稀有</option><option value="ultra">超稀有</option></select>',
-      '    <div class="pcp-modes" id="pcp-modes"><button type="button" data-berry="0">无果</button><button type="button" data-berry="1" class="on">星桃果 ×2</button></div>',
+      '    <div class="pcp-modes" id="pcp-modes"><button type="button" data-berry="0">无果</button><button type="button" data-berry="1" class="on">'+fruitIcons('星桃果')+' ×<span id="pcp-starf-mult">2</span></button></div>',
       filterBtn('only','只看可抓',catchOnly,'只显示能真正抓到的闪光（排除不可抓和异色满仓转糖）'),
       filterBtn('late','显示赶不上',showLate,'开启后显示本次闪光赶不上的节点'),
       '    <button id="pcp-run" type="button">计算</button>',
@@ -1155,9 +1155,9 @@
     parts.push('<b>' + esc(summary.regionName || REGION[summary.region] || summary.region) + '</b> · ' + esc(chapterName(summary.chapter)));
     parts.push('野生计数 <b>' + summary.wildN + '</b>');
     if (summary.distance != null) parts.push('无果 <b>' + summary.distance + '</b> 次');
-    if (summary.berryDistance != null) parts.push('星桃果 <b>' + summary.berryDistance + '</b> 次');
-    if (berryMode && !summary.berryActive && !(summary.berryStock > 0)) parts.push('<span class="warn">没有星桃果</span>');
-    if (berryMode && summary.berryActive && summary.berryMinutes < 5) parts.push('<span class="warn">星桃果效将尽</span>');
+    if (summary.berryDistance != null) parts.push(fruitIcons('星桃果')+' <b>' + summary.berryDistance + '</b> 次');
+    if (berryMode && !summary.berryActive && !(summary.berryStock > 0)) parts.push('<span class="warn">没有'+fruitIcons('星桃果')+'</span>');
+    if (berryMode && summary.berryActive && summary.berryMinutes < 5) parts.push('<span class="warn">'+fruitIcons('星桃果')+'效果将尽</span>');
     if (!summary.rareActive && !(summary.rareStock > 0)) parts.push('<span class="warn">没有'+fruitIcons('蕉香果')+'</span>');
     if (summary.rareActive && summary.rareMinutes < 5) parts.push('<span class="warn">'+fruitIcons('蕉香果')+'效果将尽</span>');
     if (summary.room === false) parts.push('<span class="warn">PC 已满，捕获会失败</span>');
@@ -1171,8 +1171,8 @@
       : '库存 ' + (saveData?.items?.['golden-razz-berry'] || 0)));
     sub.push('每颗 ' + summary.buffMin + ' 分，最多 ' + summary.buffStack + ' 颗');
     el.innerHTML = parts.join(' · ') + '<br><small class="pcp-sub">' + fruitIcons(sub.join(' · ')) + '</small>';
-    var berryBtn = document.querySelector('#pcp-modes [data-berry="1"]');
-    if (berryBtn && summary.berryMult > 1) berryBtn.textContent = '星桃果 ×' + summary.berryMult;
+    const multiplier = document.getElementById('pcp-starf-mult');
+    if (multiplier && summary.berryMult > 1) multiplier.textContent = summary.berryMult;
   }
 
   function chapterName(ch) {
@@ -2338,7 +2338,7 @@
     var live = planTiming(planMeta, summary).distance;
     var liveTxt = (live != null && live !== planMeta.distance) ? '（已实时扣减 ' + Math.max(0, planMeta.distance - live) + '）' : '';
     var phenomTxt = (planMeta.phenomItems && planMeta.phenomItems.length) ? ' · 本区现象道具 ' + planMeta.phenomItems.length + ' 个不占遭遇' : '';
-    el.textContent = (planMeta.berry ? '【星桃果方案】' : '【无星桃果】') + '  表中“剩余”为进章时的目标次数，悬浮条显示实际倒计时。同一次闪光可改选目标。索引 ' + planMeta.index + ' · 当前计数 ' + ((summary && summary.ok) ? summary.wildN : planMeta.wildN) + ' · 显示 ' + (total == null ? rows.length : total) + ' / ' + rows.length + ' 条' + liveTxt + phenomTxt;
+    el.innerHTML = fruitIcons((planMeta.berry ? '【星桃果方案】' : '【无星桃果】') + '  表中“剩余”为进章时的目标次数，悬浮条显示实际倒计时。同一次闪光可改选目标。索引 ' + planMeta.index + ' · 当前计数 ' + ((summary && summary.ok) ? summary.wildN : planMeta.wildN) + ' · 显示 ' + (total == null ? rows.length : total) + ' / ' + rows.length + ' 条' + liveTxt + phenomTxt);
   }
 
   function fmtWindow(start, end) {
