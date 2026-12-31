@@ -1,5 +1,8 @@
 /* Newest first. Keep previous entries when adding a release. */
 globalThis.PCPGameNews=Object.freeze({
+  '2.6.2':[
+    ['修复杀软误报','清理离线模拟脚本 engine/sim.js 中已废弃的旧版源码字符串替换兼容代码，修复 Windows Defender 机器学习启发式误报（Trojan:Script/Wacatac.C!ml），离线预测与捕获 k 值功能保持不变。','friend-ball']
+  ],
   '2.6.1':[
     ['地下通道配队','修复规划明日或借用好友宝可梦时可能同时编入两只 Mega 宝可梦的问题，并同步补齐单队最多一只阿尔宙斯的校验。','geode-mega'],
     ['规划进度与提速','修复拟合楼层与比较稀缺队员期间进度条停在 0% 的问题，改为按校准、拟合、定价与分支补全实时平滑推进，同时减少待抽全矿道场景的重复试算。','explorer-kit'],
