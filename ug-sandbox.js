@@ -672,22 +672,28 @@
       return { bundle: bootedBundle };
     }
 
-    async function check(tests) {
+    async function check(tests, onStep) {
       level=0;
       if(tests.length<3)return 0;
       const run=async a=>JSON.stringify(await runSim(a.uids,a.themeKey,a.start,a.seed,true,a.sky,true),(_,v)=>
         v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+      const totalSteps=tests.length*3;
+      let doneSteps=0;
       const oracle=[];
-      for(const a of tests)oracle.push(await run(a));
+      for(const a of tests){
+        oracle.push(await run(a));
+        onStep?.(++doneSteps,totalSteps);
+      }
       for(const k of [2,1]){
-        if(k===2?!swift:!fast||fast.dead)continue;
+        if(k===2?!swift:!fast||fast.dead){doneSteps+=tests.length;onStep?.(doneSteps,totalSteps);continue}
         level=k;let ok=true;
         for(let i=0;i<tests.length;i++){
-          try{if(await run(tests[i])===oracle[i])continue}catch{}
+          try{if(await run(tests[i])===oracle[i]){onStep?.(++doneSteps,totalSteps);continue}}catch{}
           ok=false;break;
         }
-        if(ok)return k;
+        if(ok){onStep?.(totalSteps,totalSteps);return k;}
       }
+      onStep?.(totalSteps,totalSteps);
       return level=0;
     }
     return { bootGame, boot, loadSave, runSim, check, setLevel(k){level=k===2&&swift?2:k===1&&fast&&!fast.dead?1:0;return level} };
@@ -696,7 +702,7 @@
 
   // Front end for the scheduler. No game or DOM references. All estimates
   // order jobs only; they never certify an unplayed battle or unknown draw.
-  async function frontier(input, batch) {
+  async function frontier(input, batch, onProgress) {
     'use strict';
     const {party, trips, themes, shown, base, sky, weights, mu, mode, banned}=input;
     const weighted=mode==='points', n=trips.length, top=party.length;
@@ -740,14 +746,16 @@
     const key=a=>JSON.stringify([a.uids,a.themeKey,a.start,a.seed,a.sky]);
     const task=(i,t,o,p)=>({i,t,p,team:p.team,a:{uids:p.team.ids.map(k=>party[k].uid),themeKey:t,start:o.start,seed:base+i,sky}});
     const list=t=>byTheme[themes.indexOf(t)];
-    async function play(jobs){
+    async function play(jobs, phase, baseDone=0, phaseTotal=0){
       const queue=[];
       for(const j of jobs){
         const k=key(j.a);if(actual.has(k))continue;
         actual.set(k,null);queue.push(j);
       }
-      if(!queue.length)return;
-      const results=await batch(queue.map(x=>x.a));
+      if(!queue.length)return 0;
+      const total=phaseTotal||baseDone+queue.length;
+      if(phase)onProgress?.({phase,done:baseDone,total});
+      const results=await batch(queue.map(x=>x.a),phase?(done=>onProgress?.({phase,done:baseDone+done,total})):undefined);
       for(let i=0;i<queue.length;i++){
         const j=queue[i], r=results[i];
         if(!r||r.invalid||!r.loot||!(r.duration>0)||r.depth<j.a.start)continue;
@@ -756,6 +764,8 @@
           [r.loot[4],r.loot[3]-(mu?r.duration/36000000:0),r.loot[9],-r.duration];
         table[j.i].push(j);
       }
+      if(phase)onProgress?.({phase,done:baseDone+queue.length,total});
+      return queue.length;
     }
     // Grades A/B/C accrue to individuals, independently of later reservation.
     const grades=new Int32Array(top);
@@ -778,9 +788,20 @@
       used=merge(used,best.p.team.mask);available.delete(best.t);
       original[i]=task(i,best.t,options[i][0],best.p);
       seed.push(original[i]);
-      if(!weighted)for(const t of draws)if(t!==best.t)seed.push(task(i,t,options[i][0],list(t)[(i*3+1)%list(t).length]));
+      if(!weighted){
+        // For 4 open bays sample all 3 other bays; when planning across all 12
+        // unknown themes rotate 3 other themes per trip so the 4-param floor
+        // regression still sees every theme without wasting 80 pilot battles.
+        const others=draws.filter(t=>t!==best.t);
+        const limit=Math.min(others.length,3);
+        const stride=Math.max(1,Math.floor(others.length/Math.max(1,limit)));
+        for(let k=0;k<limit;k++){
+          const t=others[(i*2+k*stride)%others.length];
+          seed.push(task(i,t,options[i][0],list(t)[(i*3+1)%list(t).length]));
+        }
+      }
     }
-    await play(seed);
+    await play(seed,'seed');
     // Ridge least squares learns from the pilot battles, with prior strength
     // for short samples and singular feature matrices.
     const mat=[80,180,32,12].map((v,i)=>[0,0,0,0,v].map((x,j)=>j===i?1:x));
@@ -794,7 +815,8 @@
     }
     for(const list of byTheme)for(const p of list)p.floor=p.x.reduce((v,x,k)=>v+x*mat[k][4],0);
     const price=new Float64Array(top), jobs=[];
-    for(let round=0;round<(weighted?1:4);round++){
+    const rounds=weighted?1:draws.length>6?2:4;
+    for(let round=0;round<rounds;round++){
       const demand=new Int32Array(top);
       for(const i of order){
         if(!original[i])continue;
@@ -827,7 +849,7 @@
     function solve(){
       if(n>draws.length)return null;
       for(const list of table)list.sort((a,b)=>cmp(a.score,b.score));
-      let best=null;
+      let best=null,nodes=0;
       const suffix=[...table.map(zero),zero()];
       for(let i=n-1;i>=0;i--)suffix[i]=sum(suffix[i+1],table[i][0]?.score||zero());
       const extend=(v,j)=>({score:sum(v.score,j.score),used:merge(v.used,j.team.mask),bays:v.bays|1<<draws.indexOf(j.t),path:v.path.concat(j)});
@@ -837,6 +859,7 @@
       for(const list of table)beam=beam.flatMap(v=>list.filter(j=>ok(v,j)).map(j=>extend(v,j))).sort((a,b)=>cmp(a.score,b.score)).slice(0,24);
       best=beam[0];
       function walk(v){
+        if(++nodes>50000)return;
         const i=v.path.length;
         if(best&&cmp(best.score,sum(v.score,suffix[i]))<=0)return;
         if(i===n){best=v;return}
@@ -856,10 +879,12 @@
         weighted?[value(g),g[4],g[3],g[9],0]:[g[4],g[3],g[9],0];
       waiting.set(k,j);
     }
+    const priceTotal=Math.max(1,waiting.size);
+    let priceDone=0;
     if(input.uncertain||n>draws.length||input.verify||!best){
       // The proof solver can wait for a different field and must retain
       // candidates that are infeasible under the current draw alone.
-      await play([...waiting.values()]);
+      await play([...waiting.values()],'price',0,priceTotal);
     }else while(waiting.size){
       const byTrip=table.map(list=>list.slice());
       for(const j of waiting.values())byTrip[j.i].unshift(j);
@@ -883,18 +908,20 @@
       visit(0,empty(),0,zero());
       if(!needed.size)break;
       for(const j of needed)waiting.delete(key(j.a));
-      await play([...needed]);best=solve();
+      priceDone+=await play([...needed],'price',priceDone,priceTotal);best=solve();
     }
+    onProgress?.({phase:'price',done:priceTotal,total:priceTotal});
     best=solve();
     if(!best&&n<=draws.length){
-      await play(original.filter(Boolean).map(j=>task(j.i,j.t,{start:1},j.p)));best=solve();
+      await play(original.filter(Boolean).map(j=>task(j.i,j.t,{start:1},j.p)),'fill');best=solve();
     }
     const path=(best?.path||original.filter(Boolean)).map(j=>j.a);
     if(input.uncertain||n>draws.length){
       const fill=[];
       for(const j of original.filter(Boolean))for(const t of themes)fill.push(task(j.i,t,{start:j.a.start},j.p));
-      await play(fill);
+      await play(fill,'fill');
     }
+    onProgress?.({phase:'solve',done:1,total:1});
     return {rows,path,grades:[...grades],tested:actual.size,teams:teams.length};
   }
 
@@ -902,44 +929,65 @@
   function dispatchPlanner(frontier){
     self.onmessage=async({data,ports})=>{
       const {input}=data;
-      let hits=0,played=0;
-      const run=async jobs=>{
+      let hits=0,played=0,lastEmit=0,lastPhase='';
+      const emit=p=>{
+        const now=performance.now();
+        if(p.phase===lastPhase&&p.done<p.total&&now-lastEmit<90)return;
+        lastEmit=now;lastPhase=p.phase;
+        self.postMessage({progress:{front:true,...p,played,hits}});
+      };
+      const run=async(jobs,onBatch)=>{
         const results=[],work=[];
+        let done=0;
         jobs.forEach((a,i)=>{
           const k=JSON.stringify([a.uids,a.themeKey,a.start,a.seed,a.sky]);
-          if(input.cache.has(k)){results[i]=input.cache.get(k);hits++}else work.push(i);
+          if(input.cache.has(k)){results[i]=input.cache.get(k);hits++;done++}else work.push(i);
         });
-        // Pull another slice as soon as a worker is free. Split the tail for
-        // tiny queues to avoid pinning all jobs on the first worker.
+        if(done)onBatch?.(done);
+        // Keep slices small so workers stay balanced and progress stays smooth.
         let cursor=0;
         async function drain(port){
           while(cursor<work.length){
-            const size=Math.min(24,Math.max(1,Math.ceil((work.length-cursor)/ports.length)));
+            const size=Math.min(4,Math.max(1,Math.ceil((work.length-cursor)/(ports.length*2))));
             const ids=work.slice(cursor,cursor+=size);
             const r=await new Promise((resolve,reject)=>{
               port.onmessage=({data:d})=>d.error?reject(Error(d.error)):resolve(d.out);
               port.postMessage(ids.map(i=>jobs[i]));
             });
-            ids.forEach((i,k)=>{results[i]=r[k]});played+=ids.length;
+            ids.forEach((i,k)=>{results[i]=r[k]});played+=ids.length;done+=ids.length;
+            onBatch?.(done);
           }
         }
         await Promise.all(ports.map(drain));
         return results;
       };
-      try{const plan=await frontier(input,run);self.postMessage({plan,played,hits})}
+      try{const plan=await frontier(input,run,emit);self.postMessage({plan,played,hits})}
       catch(e){self.postMessage({error:String(e)})}
       finally{ports.forEach(p=>p.close())}
     };
   }
   let cancelFront;
-  async function pipeline(input){
+  async function pipeline(input, onProgress){
     clearIdleTimer();
     if(!usePool||!workers.length){
-      const plan=await frontier(input,async jobs=>{
-        const out=[];for(const a of jobs){await breathe();out.push(await localRuntime.runSim(a.uids,a.themeKey,a.start,a.seed,true,a.sky))}
+      let hits=0,played=0,lastEmit=0,lastPhase='';
+      const emit=p=>{
+        const now=perfNow();
+        if(p.phase===lastPhase&&p.done<p.total&&now-lastEmit<90)return;
+        lastEmit=now;lastPhase=p.phase;
+        onProgress?.({front:true,...p,played,hits});
+      };
+      const plan=await frontier(input,async(jobs,onBatch)=>{
+        const out=[];let done=0;
+        for(const a of jobs){
+          const k=JSON.stringify([a.uids,a.themeKey,a.start,a.seed,a.sky]);
+          if(input.cache?.has(k)){out.push(input.cache.get(k));hits++;}
+          else{await breathe();out.push(await localRuntime.runSim(a.uids,a.themeKey,a.start,a.seed,true,a.sky));played++;}
+          onBatch?.(++done);
+        }
         return out;
-      });
-      return {plan,played:plan.tested,hits:0};
+      },emit);
+      return {plan,played,hits};
     }
     const url=URL.createObjectURL(new Blob(['('+dispatchPlanner+')('+frontier+')'],{type:'application/javascript'}));
     let solver;
@@ -951,7 +999,11 @@
       });
       return await new Promise((resolve,reject)=>{
         cancelFront=()=>reject(Error('cancelled'));
-        solver.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
+        solver.onmessage=({data})=>{
+          if(data.progress){onProgress?.(data.progress);return}
+          if(data.error)reject(Error(data.error));
+          else resolve(data);
+        };
         solver.onerror=cancelFront;solver.postMessage({input},ports);
       });
     }finally{cancelFront=null;solver?.terminate();URL.revokeObjectURL(url);scheduleIdleReclaim()}
@@ -977,7 +1029,7 @@
           return;
         }
         if(type==='check'||type==='level'){
-          const level=type==='check'?await runtime.check(msg.tests):runtime.setLevel(msg.level);
+          const level=type==='check'?await runtime.check(msg.tests,(done,total)=>self.postMessage({id,progress:{done,total}})):runtime.setLevel(msg.level);
           self.postMessage({id,ok:true,data:{level}});return;
         }
         if (type === 'boot') {
@@ -1041,7 +1093,7 @@
     }, POOL_IDLE_MS);
   }
 
-  function callWorker(slot, payload, timeoutMs) {
+  function callWorker(slot, payload, timeoutMs, onProgress) {
     clearIdleTimer();
     return new Promise((resolve, reject) => {
       const id = ++workerSeq;
@@ -1050,6 +1102,7 @@
         reject(new Error('worker timeout'));
       }, timeoutMs);
       slot.pending.set(id, {
+        progress: onProgress,
         resolve: (data) => { clearTimeout(timer); resolve(data); },
         reject: (err) => { clearTimeout(timer); reject(err); },
       });
@@ -1097,6 +1150,7 @@
           const msg = event.data || {};
           const cb = slot.pending.get(msg.id);
           if (!cb) return;
+          if (msg.progress) { cb.progress?.(msg.progress); return; }
           slot.pending.delete(msg.id);
           if (msg.ok) cb.resolve(msg.data);
           else cb.reject(new Error(msg.error || 'worker error'));
@@ -1225,7 +1279,7 @@
     const reply = (ok, data, error) => port.postMessage({ id, ok, data, error });
     if(type==='pause-proof'||type==='resume-proof'){runningProof?.control(type.split('-')[0]);return}
     if(type==='front'){
-      try{reply(true,await pipeline(msg.input))}catch(e){reply(false,null,String(e))}return;
+      try{reply(true,await pipeline(msg.input,p=>port.postMessage({id,proofProgress:p})))}catch(e){reply(false,null,String(e))}return;
     }
     if (type === 'cancel-proof') { cancelFront?.();runningProof?.(); return; }
     if (type === 'proof') {
@@ -1266,12 +1320,18 @@
     }
     if (type === 'sync') {
       clearIdleTimer();
+      const sendSync=(done,total,stage)=>port.postMessage({id,proofProgress:{sync:true,done,total,stage}});
       if (usePool && workers.length) {
         try {
+          sendSync(0,10,'同步模拟环境');
           await Promise.all(workers.map((slot) => callWorker(slot, { type: 'sync', saveJson: msg.saveJson }, 15000)));
+          sendSync(2,10,'对照原生战斗，校验逐层记录');
           scheduleIdleReclaim();
-          const {level}=await callWorker(workers[0],{type:'check',tests:msg.tests||[]},45000);
+          const {level}=await callWorker(workers[0],{type:'check',tests:msg.tests||[]},45000,({done,total})=>{
+            sendSync(2+7*(done/Math.max(1,total)),10,'对照原生战斗，校验逐层记录');
+          });
           await Promise.all(workers.map(slot=>callWorker(slot,{type:'level',level},10000)));
+          sendSync(10,10,'对照原生战斗，校验逐层记录');
           reply(true, { ok: true, level, workers: workers.length });
         } catch (e) {
           reply(false, null, String(e?.message || e));
@@ -1280,8 +1340,13 @@
       }
       localQueue = localQueue.then(async () => {
         try {
+          sendSync(1,10,'同步模拟环境');
           const res = localRuntime.loadSave(msg.saveJson);
-          reply(true, { ...res,level:await localRuntime.check(msg.tests||[]), workers: 1 });
+          sendSync(2,10,'对照原生战斗，校验逐层记录');
+          const level=await localRuntime.check(msg.tests||[],(done,total)=>{
+            sendSync(2+8*(done/Math.max(1,total)),10,'对照原生战斗，校验逐层记录');
+          });
+          reply(true, { ...res, level, workers: 1 });
         } catch (e) {
           reply(false, null, String(e?.message || e));
         }

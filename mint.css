@@ -38,12 +38,58 @@
 #pcp-panel .mint-grid button[aria-pressed=true],#pcp-panel #pcp-el-style button[aria-pressed=true]{
  border-color:var(--choice);color:#fff;background:color-mix(in srgb,var(--choice) 35%,#0c202e);font-weight:800
 }
-#pcp-panel .mint-step{display:grid;grid-template-columns:minmax(0,1fr) 27px;grid-template-rows:auto 21px 21px;gap:1px;min-width:0}
-#pcp-panel .mint-step label{grid-column:1/-1;color:var(--muted);font-size:12px}
-#pcp-panel .mint-step input{grid-row:2/4;min-width:0;width:100%;text-align:center;font-weight:800;height:100%;border-radius:10px 0 0 10px;padding:0 4px;color:var(--ink);background:var(--surface);border:1px solid var(--line)}
-#pcp-panel .mint-step input::-webkit-inner-spin-button{appearance:none}
-#pcp-panel .mint-step button{grid-column:2;touch-action:none;user-select:none;padding:0;min-height:0;line-height:1;font-size:11px;border-radius:0 7px 0 0}
-#pcp-panel .mint-step button:last-child{border-radius:0 0 7px 0}
+#pcp-panel .mint-step{display:grid;grid-template-columns:minmax(44px,1fr) 24px;grid-template-rows:auto 18px 18px;gap:1px;min-width:0}
+#pcp-panel .mint-step label{grid-column:1/-1;color:var(--muted);font-size:11px;cursor:pointer}
+#pcp-panel .mint-step input{grid-row:2/4;min-width:44px;width:100%;text-align:center;font-weight:800;height:100%;border-radius:8px 0 0 8px;padding:0 4px;color:var(--ink);background:var(--surface);border:1px solid var(--line);cursor:text;user-select:text;-webkit-user-select:text;appearance:textfield;-moz-appearance:textfield}
+#pcp-panel .mint-step input:focus{border-color:var(--accent);outline:1px solid var(--accent);outline-offset:-1px}
+#pcp-panel .mint-step input::-webkit-inner-spin-button,#pcp-panel .mint-step input::-webkit-outer-spin-button{appearance:none;margin:0}
+#pcp-panel .mint-step button{grid-column:2;touch-action:none;user-select:none;padding:0;min-height:0;line-height:1;font-size:10px;border-radius:0 6px 0 0}
+#pcp-panel .mint-step button:last-child{border-radius:0 0 6px 0}
+#pcp-panel #pcp-mine .mine-strategy{grid-template-columns:minmax(0,.8fr) minmax(0,.8fr) minmax(0,1.4fr);gap:6px;margin:7px 0 9px}
+#pcp-panel #pcp-mine .mine-strategy button{padding:6px 4px;font-size:clamp(10.5px,2.7cqi,13px);overflow:hidden;text-overflow:ellipsis}
+#pcp-panel #pcp-mine .mine-strategy .mine-mu-btn.is-dim{opacity:.76}
+@container (max-width:420px){
+ #pcp-panel #pcp-mine .mine-strategy{grid-template-columns:minmax(0,.72fr) minmax(0,.72fr) minmax(0,1.56fr);gap:4px}
+ #pcp-panel #pcp-mine .mine-strategy button{padding:6px 2px;font-size:clamp(9.5px,2.9cqi,11.5px)}
+}
+#pcp-panel #pcp-mine .mine-xray-fold{border:1px solid var(--pg-line);margin:6px 0;container-type:inline-size}
+#pcp-panel #pcp-mine .mine-xray-head{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-height:32px}
+#pcp-panel #pcp-mine .mine-xray-fold.is-open>.mine-xray-head{margin-bottom:6px}
+#pcp-panel #pcp-mine .mine-xray-toggle{display:inline-flex;align-items:center;gap:5px;padding:3px 4px 3px 0;min-height:28px;border:0;background:transparent;box-shadow:none;color:var(--ink);font-weight:700;font-size:13px;white-space:nowrap;flex:none}
+#pcp-panel #pcp-mine .mine-xray-toggle:hover{color:var(--accent);filter:none}
+#pcp-panel #pcp-mine .mine-xray-toggle::before{content:"▶";font-size:9px;color:var(--accent);transition:transform .14s}
+#pcp-panel #pcp-mine .mine-xray-fold.is-open>.mine-xray-head>.mine-xray-toggle::before{transform:rotate(90deg)}
+#pcp-panel #pcp-mine .mine-xray-head .mint-step{display:inline-grid;grid-template-columns:auto minmax(42px,48px) 20px;grid-template-rows:15px 15px;align-items:center;column-gap:0;row-gap:1px;flex:0 1 auto}
+#pcp-panel #pcp-mine .mine-xray-head .mint-step label{grid-column:1;grid-row:1/3;margin-right:4px;white-space:nowrap;font-size:11px;color:var(--muted)}
+#pcp-panel #pcp-mine .mine-xray-head .mint-step input{grid-column:2;grid-row:1/3;min-width:42px;width:46px;height:31px;font-size:12px;border-radius:7px 0 0 7px;padding:0 3px}
+#pcp-panel #pcp-mine .mine-xray-head .mint-step:has(#mine-xray-depth) input{min-width:48px;width:52px}
+#pcp-panel #pcp-mine .mine-xray-head .mint-step button{grid-column:3;height:15px;font-size:9px;border-radius:0 5px 0 0}
+#pcp-panel #pcp-mine .mine-xray-head .mint-step button:last-child{border-radius:0 0 5px 0}
+#pcp-panel #pcp-mine .mine-xray-head .hub-other{margin:0 0 0 auto;padding:4px 8px;min-height:31px;font-size:12px;white-space:nowrap;flex:none}
+#pcp-panel #pcp-mine .mine-xray-body[hidden]{display:none}
+@container (max-width:445px){
+ #pcp-panel #pcp-mine .mine-xray-head{gap:3px}
+ #pcp-panel #pcp-mine .mine-xray-toggle{font-size:11.5px;gap:3px;padding-right:2px}
+ #pcp-panel #pcp-mine .mine-xray-head .mint-step label{font-size:10px;margin-right:2px}
+ #pcp-panel #pcp-mine .mine-xray-head .mint-step input{min-width:28px;width:32px;height:26px;font-size:11px;padding:0 2px}
+ #pcp-panel #pcp-mine .mine-xray-head .mint-step:has(#mine-xray-depth) input{min-width:34px;width:38px}
+ #pcp-panel #pcp-mine .mine-xray-head .mint-step{grid-template-columns:auto auto 16px;grid-template-rows:13px 13px}
+ #pcp-panel #pcp-mine .mine-xray-head .mint-step button{height:13px;font-size:8px}
+ #pcp-panel #pcp-mine .mine-xray-head .hub-other{padding:3px 5px;min-height:26px;font-size:10px}
+}
+@container (max-width:340px){
+ #pcp-panel #pcp-mine .mine-xray-head{gap:2px}
+ #pcp-panel #pcp-mine .mine-xray-toggle{font-size:11px;gap:2px;padding-right:0}
+ #pcp-panel #pcp-mine .mine-xray-head .mint-step label{font-size:9.5px;margin-right:1px}
+ #pcp-panel #pcp-mine .mine-xray-head .mint-step input{min-width:25px;width:27px;height:25px;font-size:10.5px;padding:0 1px}
+ #pcp-panel #pcp-mine .mine-xray-head .mint-step:has(#mine-xray-depth) input{min-width:31px;width:33px}
+ #pcp-panel #pcp-mine .mine-xray-head .mint-step{grid-template-columns:auto auto 15px;grid-template-rows:12px 12px}
+ #pcp-panel #pcp-mine .mine-xray-head .mint-step button{height:12px;font-size:7.5px}
+ #pcp-panel #pcp-mine .mine-xray-head .hub-other{padding:2px 4px;min-height:25px;font-size:9.5px}
+}
+@container (max-width:265px){
+ #pcp-panel #pcp-mine .mine-xray-head{flex-wrap:wrap}
+}
 #pcp-panel .mint-drop{width:21px;height:21px;object-fit:contain;image-rendering:pixelated;vertical-align:middle;margin-right:4px}
 #pcp-panel .mint-help{display:block;max-width:100%;min-width:0;padding:2px 0;margin:4px 0;color:var(--muted);line-height:1.6;font-size:13px;text-align:left;flex-basis:100%}
 #pcp-panel .mint-help summary{display:list-item;width:fit-content;background:#1a3a46;color:var(--accent);font-size:12px;padding:3px 11px;cursor:pointer;border:1px solid var(--line);border-radius:12px;box-shadow:inset 0 1px #ffffff21,0 1px 2px #02151a88}
@@ -346,7 +392,7 @@ img.mc-fruit{width:18px;height:18px;object-fit:contain;image-rendering:pixelated
 #pcp-panel #pcp-dxwrap .mc-grid .mc-dex{min-height:148px}
 
 /* Nursery controls stay aligned at phone widths. */
-#pcp-panel #pcp-eggs .pg-scroll{container-type:inline-size;overflow-anchor:none}
+#pcp-panel #pcp-eggs .pg-scroll{container-type:inline-size;overflow-anchor:none;padding-bottom:26px}
 #pcp-panel #pcp-eggs :is(#pg-egg-rate,#pg-support-rank,.mc-switch,.mc-groups){display:grid;gap:4px;margin:8px 0;grid-template-columns:repeat(4,minmax(0,1fr))}
 #pcp-panel #pcp-eggs #pg-egg-rate{grid-template-columns:repeat(8,minmax(0,1fr))}
 #pcp-panel #pcp-eggs #pg-support-rank{grid-template-columns:repeat(7,minmax(0,1fr))}
@@ -359,7 +405,7 @@ img.mc-fruit{width:18px;height:18px;object-fit:contain;image-rendering:pixelated
 #pcp-eggs .mc-lead,#pcp-eggs .mc-pair{background:var(--inset);padding:9px 11px;margin:7px 0;line-height:1.6;font-size:13px;border-radius:10px}
 #pcp-eggs :is(.mc-lead,.mc-pair) b{color:var(--accent)}
 #pcp-eggs .mc-pair b{display:block}
-#pcp-eggs .mc-grid-wrap{position:relative;overflow:auto;max-height:56vh;border:1px solid var(--line);border-radius:10px}
+#pcp-eggs .mc-grid-wrap{position:relative;overflow-x:auto;overflow-y:visible;max-height:none;border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
 #pcp-panel #pcp-eggs table.mc-rank-table{border-collapse:separate;border-spacing:0;table-layout:auto;font-size:12px;line-height:1.5;width:100%;font-variant-numeric:tabular-nums}
 #pcp-panel #pcp-eggs .mc-rank-table :is(th,td){text-align:center;background:var(--surface);padding:7px 8px;min-width:55px;white-space:nowrap;border-bottom:1px solid var(--line);vertical-align:middle}
 #pcp-panel #pcp-eggs .mc-rank-table th{background:var(--inset);position:sticky;top:0;z-index:2}
@@ -409,7 +455,7 @@ img.mc-fruit{width:18px;height:18px;object-fit:contain;image-rendering:pixelated
 #pcp-panel #pcp-news-history details[open] summary{color:var(--gold)}
 
 #pcp-panel #pg-support-view,#pcp-panel #pg-support-body{min-width:0;max-width:100%}
-#pcp-panel #pcp-eggs .mc-grid-wrap{width:100%;overscroll-behavior:contain;max-height:min(55vh,510px);isolation:isolate}
+#pcp-panel #pcp-eggs .mc-grid-wrap{width:100%;overscroll-behavior-x:contain;max-height:none;overflow-x:auto;overflow-y:visible;isolation:isolate}
 #pcp-panel #pcp-eggs table.mc-rank-table{display:table;width:100%;min-width:590px;table-layout:auto}
 #pcp-panel #pcp-eggs .mc-solo table.mc-rank-table{min-width:0}
 #pcp-panel #pcp-eggs .mc-rank-table thead{display:table-header-group;position:static}

@@ -1,10 +1,10 @@
-# 薄荷猫QWQ (MintCatQWQ) v2.6.0
+# 薄荷猫QWQ (MintCatQWQ) v2.6.1
 
 PokeCatch Online 本地助手（Chrome / Edge 扩展 + iOS 用户脚本），作者 **NoraQWQ**。所有核心计算、语言包、精英战斗模拟与预览均在本机运行，不上传存档。
 
 ## 安装与回退
 
-1. 下载 [MintCatQWQ-v2.6.0.zip](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.6.0.zip) 并解压（也可以直接克隆本仓库根目录加载）。如已装旧版或同类插件，请先停用，避免多个面板同时运行。
+1. 下载 [MintCatQWQ-v2.6.1.zip](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.6.1.zip) 并解压（也可以直接克隆本仓库根目录加载）。如已装旧版或同类插件，请先停用，避免多个面板同时运行。
 2. 在 Chrome 打开 `chrome://extensions/`（或 Edge 打开 `edge://extensions/`），开启开发者模式，点击「加载已解压的扩展程序」，选择直接包含 `manifest.json` 的目录并保留该目录。
 3. 刷新游戏页，点击悬浮条上的薄荷猫图标打开面板。拖动标题栏可移动，拖动边缘可缩放。
 4. 回退时停用新版、启用旧版并刷新游戏页面。请保留网站数据，清除网站数据可能移除本地存档和标记。
@@ -29,7 +29,7 @@ PokeCatch Online 本地助手（Chrome / Edge 扩展 + iOS 用户脚本），作
 
 ## iOS 用户脚本
 
-下载 [MintCatQWQ-v2.6.0.user.js](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.6.0.user.js)。
+下载 [MintCatQWQ-v2.6.1.user.js](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.6.1.user.js)。
 新版扩展的更新页可选下载 ZIP 或 iOS JS。将 .user.js 导入用户脚本管理器，允许访问游戏站点后刷新。请避免同时启用多个版本。
 
 脚本需要支持页面环境、文档启动时运行、DecompressionStream、Web Worker 和 WebAssembly。脚本随包带有本地资源，更新时从扩展更新页重新下载并替换。它不包含扩展的后台更新服务和文件夹覆盖功能。

@@ -60,9 +60,32 @@ function pair(e){
      const cb=ugSbPending.get(m.simReply);
      if(cb&&m.proofProgress&&ugJob){
        const p=m.proofProgress;
+       if(p.sync){
+         const frac=Math.max(0,Math.min(1,(p.done||0)/Math.max(1,p.total||1)));
+         ugJob.pct=Math.max(ugJob.pct||1,2+frac*6);
+         ugJob.stage=p.stage||'对照原生战斗，校验逐层记录';
+         return;
+       }
+       if(p.front){
+         const cap=ugJob.scope.verify==='sample'?70:90;
+         const span=cap-8;
+         const ranges={seed:[0,.22],price:[.22,.82],fill:[.82,.98],solve:[.98,1]};
+         const [a,b]=ranges[p.phase]||[0,1];
+         const frac=Math.max(0,Math.min(1,(p.done||0)/Math.max(1,p.total||1)));
+         ugJob.pct=Math.max(ugJob.pct||8,8+span*(a+(b-a)*frac));
+         if(Number.isFinite(p.played))ugJob.sims=p.played;
+         if(Number.isFinite(p.hits))ugJob.hits=p.hits;
+         const detail=p.total>0?'（'+Math.min(p.done||0,p.total)+'/'+p.total+'）':'';
+         ugJob.stage=(p.phase==='seed'?'试算初始队伍，拟合楼层':p.phase==='fill'?'补全待抽矿道分支':p.phase==='solve'?'整理最优路线':ugJob.scope.mode==='points'?'按积分分配队伍':'比较稀缺队员与起点')+detail;
+         return;
+       }
        if(p.paused){await holdPlan(ugJob,p.result);return}
        ugJob.ready=!!p.ready;
        if(p.path&&ugJob.describeDeep)ugJob.planHint=ugJob.describeDeep(p.path);
+       if(ugJob.scope.verify==='sample'){
+         const basePct=Math.max(ugJob.pct||88,88);
+         ugJob.pct=Math.min(99,Math.max(basePct,88+11*(1-1/(1+(p.states||0)/600))));
+       }
        const tied=p.lower[0]===p.upper[0];
      if(ugJob.scope.goal!=='supreme'){ugJob.stage='验证偏好收益 · 已搜索 '+p.states+' 个状态';return}
        ugJob.stage='搜索 '+p.states+' 个状态 · 至尊 '+p.lower[0].toFixed(2)+
@@ -444,19 +467,30 @@ window.addEventListener('message',pair);
     for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) for (let c = b + 1; c < list.length; c++) out.push([list[a], list[b], list[c]]);
     return out;
   }
-  // A three the game's team picker lets go together, as Game.holdsOne has it: no two of one Pokémon (a shiny one and a
-  // plain one of a kind count apart) and no pair it keeps apart (Reshiram with Kyurem or White Kyurem, Zekrom with
-  // Kyurem or Black Kyurem)
+  // A three the game's team picker lets go together: at most one friend loan,
+  // at most one Mega, at most one Arceus, no duplicate beingOf, and no teamApart
+  // pair. Check mon objects directly so returning mons (not yet back in S.mons)
+  // and loans follow the exact same game rules without mutating the save.
   function ugCanGo(ps){
-    // Pass the loan as a candidate only. Resolving an f: UID in the live
-    // game would call FriendLend.mon and write its cache into the save.
-    const own=[];let loan;
+    const seen=[], beings=new Set();
+    let loans=0, megas=0, arceus=0;
     for(const {mon} of ps){
-      if(mon.lent){if(loan)return false;loan=mon;continue}
-      if(NS.Game.holdsOne(own,mon))return false;
-      own.push(mon.uid);
+      if(!mon)return false;
+      if(mon.lent&&++loans>1)return false;
+      if((NS.Game.isMegaMon?.(mon)||NS.FORMS?.isMega?.(mon.id))&&++megas>1)return false;
+      if(NS.Game.isArceus?.(mon.id)&&++arceus>1)return false;
+      const being=NS.Game.beingOf?NS.Game.beingOf(mon):(NS.FORMS?.single?.(mon.id)||(mon.shiny?'shiny:':'mon:')+mon.id);
+      if(being){
+        if(beings.has(being))return false;
+        beings.add(being);
+      }
+      for(const prev of seen){
+        if(prev.uid===mon.uid)return false;
+        if(NS.Game.teamApart?.(prev,mon))return false;
+      }
+      seen.push(mon);
     }
-    return !loan||!NS.Game.holdsOne(own,loan);
+    return true;
   }
 
   let ugXrayCache = { key: '', data: null };
@@ -2114,6 +2148,7 @@ window.addEventListener('message',pair);
       await ugRunPool(pending.splice(0),async({entry,key,action})=>{
         entry.samples.set(key,await simulateAction(history,job,action));
         job.done++;
+        job.pct=Math.max(job.pct||8,Math.min(job.scope.verify==='sample'?86:94,8+80*job.done/Math.max(1,job.total)));
       },job,job.workers);
     }
     // Always test every eligible start and possible tunnel. Limit extra
@@ -2320,10 +2355,12 @@ window.addEventListener('message',pair);
     }
     if(count&&job.scope.goal==='supreme'&&job.tests.length>=3){
       job.stage='对照原生战斗，校验逐层记录';
+      job.pct=Math.max(job.pct||1,2);
       job.saveJson??=simulationSave(job);
       await ugPrepareSandbox(job);
       if(job.stop)throw Error('stopped');
       if(!job.useSandbox)throw Error('sandbox');
+      job.pct=Math.max(job.pct||2,8);
       const party=ps.map(p=>({uid:p.mon.uid,power:p.power,fit:p.fit}));
       const identity=JSON.stringify([trainerKey(),st.day,initialMega,initialDex,NS.Game.S.adv?.badges,NS.Game.S.adv?.unlocked,NS.Game.S.adv?.chapter,NS.Game.S.link,lootPool,job.level]);
       if(reuse.key!==identity)reuse={key:identity,samples:new Map()};
@@ -2333,7 +2370,7 @@ window.addEventListener('message',pair);
       for(const [k,{a,sig,r}] of reuse.samples)if(a.seed>=base&&a.seed<base+count&&a.sky===sky&&signature(a)===sig)cache.set(k,r);
       const input={party,banned:blocked,trips:trips.map(t=>t.byStart),themes:all,shown:free.map(b=>b.next),base,sky,
         weights:job.scope.weights,mu:!!goal?.mu,mode:job.scope.mode,verify:verifying,cache,fullDepth:scanDepth>=st.C.FLOORS,uncertain:free.length!==initial.length};
-      job.front=true;job.stage=goal?.weights?'按积分分配队伍':'拟合楼层，比较稀缺队员与起点';
+      job.front=true;job.stage=goal?.weights?'按积分分配队伍':'试算初始队伍，拟合楼层';
       let response;
       try{response=await ugSbCall('front',{input})}finally{job.front=false}
       if(job.stop)throw Error('stopped');
@@ -2341,6 +2378,7 @@ window.addEventListener('message',pair);
       if(response?.ok&&response.plan?.path?.length===count){
         const {plan,hits,played}=response,table=trips.map(()=>[]),index=table.map(()=>new Map());
         job.sims=played;job.hits=hits;job.total=job.done=played+hits;
+        job.pct=Math.max(job.pct||8,verifying?72:92);
         job.stats={mode:job.scope.mode,level:job.level,played,hits,teams:plan.teams,weights:job.scope.weights,mu:job.scope.mu};
         for(const {a,r} of plan.rows){
           const {uids,themeKey:t,start,seed}=a,i=seed-base,ids=uids.map(u=>byUid.get(u));
@@ -2356,13 +2394,14 @@ window.addEventListener('message',pair);
           reuse.samples.set(JSON.stringify([uids,t,start,seed,a.sky]),{a,sig:signature(a),r});
           if(reuse.samples.size>3000)reuse.samples.delete(reuse.samples.keys().next().value);
         }
-        job.stage='按矿道联合概率核对排程';anchor=clock();
+        job.stage='按矿道联合概率核对排程';job.pct=Math.max(job.pct||92,verifying?74:95);anchor=clock();
         if(!verifying&&!input.uncertain&&count<=free.length){
           const path=plan.path.map((a,i)=>({bay:free.find(b=>b.next===a.themeKey)?.bay,entry:index[i].get(JSON.stringify([a.uids,a.start]))}));
           if(path.every(x=>x.entry&&x.bay!=null))best=await dayRoute({...ctx,path},path.map(x=>[x.entry]),anchor,job);
         }
         if(!best||best.steps.length<count)best=await dayRoute(ctx,table,anchor,job);
         if(!best.steps.length)best=null;
+        if(!verifying)job.pct=99;
         job.report=quickReport;job.ready=verifying&&!!best;
       }
     }
@@ -2416,6 +2455,8 @@ window.addEventListener('message',pair);
         const uids=team.mons.map(m=>m.uid);
         const res=await simulateAction(history,job,{uids,themeKey:th,start,seed:run});
         row.samples.set(th,res);job.done++;
+        const ceil=verifying?87:96;
+        job.pct=Math.max(job.pct||8,Math.min(ceil,8+(ceil-8)*job.done/Math.max(1,job.total)));
       },job,job.useSandbox?Math.max(1,job.workers):1);
     };
     if(queue.length){
@@ -2956,6 +2997,7 @@ window.addEventListener('message',pair);
         let {problem,refs}=await proofInput({goal,pool,n:count,base,all,history,bays,initial:best,anchor:origin,deadline,until});
         if(!problem.actions.length)throw Error('empty');
         job.stage='验证可行路线和收益上界';
+        job.pct=Math.max(job.pct||74,88);
         let previousMs=0;
         function decode(result,preview){
         // Keep launch offsets and collection order. Delaying every launch
@@ -3032,7 +3074,7 @@ window.addEventListener('message',pair);
           if(work.length){
             job.stage='复核剩余队员能否补齐后续趟次';
             job.total=job.done+work.length;
-            await ugRunPool(work,async a=>{await simulateAction(history,job,a);job.done++},job,job.workers);
+            await ugRunPool(work,async a=>{await simulateAction(history,job,a);job.done++;job.pct=Math.max(job.pct||88,Math.min(96,88+8*job.done/Math.max(1,job.total)))},job,job.workers);
             if(job.stop)throw Error('stopped');
             const old=problem;
             previousMs=result.ms;
@@ -3159,7 +3201,7 @@ window.addEventListener('message',pair);
     const st=scope.tomorrow?nextDay(live):live;
     if(!st||!st.left){notice=scope.tomorrow?'今日次数用完后才能规划明日。':'今日次数已用完，请规划明日。';return}
 
-    const job={future:st.reset?st:null,done:0,total:1,stop:false,mode,scope,startedAt:Date.now()};
+    const job={future:st.reset?st:null,done:0,total:1,pct:1,stop:false,mode,scope,startedAt:Date.now()};
     const previous=ugResults[mode],priorTime=ugCompleted;
     ugJob=job;notice='';
     try{
@@ -3193,6 +3235,7 @@ window.addEventListener('message',pair);
     const daily=view&&(view.baseline!=null||view.day===st.day||view.day===future?.day)?view:null;
     const valid=!!daily&&(!ugJob||ugJob.paused)&&daily.sig===dayKey(future||st,scope);
     const controls={deepHint:ugJob?.planHint||ugJob?.deepHint||'',paused:!!ugJob?.paused,pausing:!!ugJob?.pausing,sampling:ugJob?.scope.verify==='sample',tomorrow:!!ugJob?.scope.tomorrow};
+    const pct=ugJob&&!ugJob.paused?Math.max(1,Math.min(99,Math.round(ugJob.pct!=null?ugJob.pct:100*ugJob.done/Math.max(1,ugJob.total)))):null;
     const snapKey=JSON.stringify([
       owner,!!NS.Cloud?.eggServer,st.day,st.left,st.perDay,st.U.n,st.best,st.deepest,st.starts,scope.scanTrips,S.fossilN,
       valid,controls,S.adv?.unlocked||0,S.adv?.badges?.length||0,ugMegaOpen(),
@@ -3200,13 +3243,13 @@ window.addEventListener('message',pair);
       bays.map(b=>[b.bay,b.slot?.id||'',b.slot?.res?.floors,b.slot?.res?.at?.length,b.slot?.recalled?1:0,b.prog?.done?1:0,b.prog?.floor??-1,b.next||'']),
       bays.map(b=>b.slot&&!b.prog?.done?Math.ceil((b.slot.end-now)/60000):0),scope.until!=null&&scope.until<=now,
       !!NS.Cloud?.friends?.loaded,NS.Cloud?.friends?.list?.length||0,
-      scope.stamp,day,ugJob?.mode||'',ugJob?.stage||'',ugJob?.done||0,ugJob?.total||0,ugJob?.workers||0,
+      scope.stamp,day,ugJob?.mode||'',ugJob?.stage||'',ugJob?.done||0,ugJob?.total||0,pct??-1,ugJob?.workers||0,
       ugResults.daily?.sig||'',ugCompleted?.elapsedMs??-1,notice,ugLog.seen.length,observed?.notes?.size||0
     ]);
     if(!force&&snapKey===lastSnapKey)return {unchanged:true};
     lastSnapKey=snapKey;
     if(!force&&ugJob&&!ugJob.paused)return {...controls,progressOnly:true,ready:!!ugJob.ready,dailyStage:ugJob.stage||'',dailyRunning:true,
-      startedAt:ugJob.startedAt,workers:ugJob.workers,progress:Math.min(99,Math.round(100*ugJob.done/Math.max(1,ugJob.total)))};
+      startedAt:ugJob.startedAt,workers:ugJob.workers,progress:pct};
     const summaries=bays.map(({bay,slot,prog,next})=>({
       bay,theme:labelTheme(slot?.theme||next),themeKey:slot?.theme||next||'',next:slot?labelTheme(next):null,nextKey:next||'',
       free:!slot||!!prog?.done,
@@ -3241,7 +3284,7 @@ window.addEventListener('message',pair);
       friendsLoaded:!!NS.Cloud?.friends?.loaded,
       elapsedMs:ugJob?.paused?ugJob.paused-ugJob.startedAt:ugMatches(ugCompleted,scope)?ugCompleted.elapsedMs:null,
       startedAt:ugJob?.startedAt??null,workers:ugJob?.workers??0,runningFast:ugJob?!!ugJob.scope?.fastMode:null,
-      progress:ugJob&&!ugJob.paused?Math.max(0,Math.min(99,Math.round(100*ugJob.done/Math.max(1,ugJob.total)))):null};
+      progress:pct};
   }
 
 })();

@@ -106,7 +106,7 @@
       if(m.boot){
         // Recreate a stale simulation context once, before scheduling any jobs.
         for(let attempt=0;attempt<2;attempt++){
-          try{await ensureSandbox();data=await sbCall(task,90000);break}
+          try{await ensureSandbox();data=await sbCall(task,90000,p=>port.postMessage({simReply:m.sim,proofProgress:p}));break}
           catch(err){
             sbBundle='';
             sbFrame?.remove();
@@ -340,9 +340,18 @@ function mount(readSave,iconImg){
         choice(mode,title,verify===k,running,()=>{verify=k;stamp='';void perform('filter')});
       if(goal==='supreme'){
         const strategyBox=create('div',null,'mint-grid mine-strategy');
-        strategyBox.style.gridTemplateColumns='repeat(2,minmax(0,1fr))';
         for(const [k,title] of [['price','高战 · 定价'],['points','低战 · 积分']])
           choice(strategyBox,title,strategy===k,running,()=>{strategy=k;stamp='';void perform('filter')});
+        const muBtn=create('button','省时折算 · 10 小时抵 1 传说','mint-choice mine-mu-btn'+(strategy==='points'?' is-dim':''));
+        muBtn.type='button';muBtn.disabled=running;
+        muBtn.setAttribute('aria-pressed',String(strategy==='price'&&mu));
+        muBtn.title='高战定价模式：每省 10 小时约抵 1 传说；当前为低战积分模式时点击可切回高战并开启';
+        muBtn.onclick=()=>{
+          if(strategy==='points'){strategy='price';mu=true}
+          else mu=!mu;
+          stamp='';void perform('filter');
+        };
+        strategyBox.append(muBtn);
         card.append(strategyBox);
         if(strategy==='points'){
           const bar=create('div',null,'mine-weights');
@@ -352,10 +361,6 @@ function mount(readSave,iconImg){
             label.append(el);bar.append(label);
           });
           card.append(bar,create('div','每件按上方分值计算，优先分配高分趟次。','day-note'));
-        }else{
-          const bar=create('div',null,'mint-grid');
-          choice(bar,'省时折算 · 10 小时抵 1 传说',mu,running,()=>{mu=!mu;stamp='';void perform('filter')});
-          card.append(bar);
         }
       }
       card.append(mode);
@@ -412,23 +417,37 @@ function mount(readSave,iconImg){
       input.setAttribute('aria-label',title);
       wrap.append(label,input);
       let repeat,held=false;
-      const normalize=()=>Math.min(max,Math.max(min,Math.trunc(input.valueAsNumber)));
+      const normalize=()=>Math.min(max,Math.max(min,Math.trunc(Number(input.value))));
       const finish=()=>{
         clearTimeout(repeat);held=false;
         window.removeEventListener('blur',finish);
-        const n=Number.isFinite(normalize())?normalize():value;
+        const raw=input.value.trim();
+        const n=raw!==''&&Number.isFinite(normalize())?normalize():value;
         input.value=String(n);
         if(n!==value&&wrap.isConnected){value=n;commit(n);stamp='';void perform('filter')}
       };
+      wrap.addEventListener('click',e=>e.stopPropagation());
+      label.addEventListener('click',e=>{
+        e.preventDefault();e.stopPropagation();
+        if(!input.disabled){input.focus();try{input.select()}catch{}}
+      });
+      input.addEventListener('pointerdown',e=>e.stopPropagation());
+      input.addEventListener('mousedown',e=>e.stopPropagation());
+      input.addEventListener('focus',()=>{try{input.select()}catch{}});
       input.onchange=finish;
-      input.onkeydown=e=>{if(e.key==='Enter')input.blur()};
+      input.onblur=finish;
+      input.onkeydown=e=>{
+        e.stopPropagation();
+        if(e.key==='Enter'){e.preventDefault();finish();input.blur()}
+        else if(e.key==='Escape'){e.preventDefault();input.value=String(value);input.blur()}
+      };
       for(const d of [1,-1]){
         const b=create('button',d>0?'▲':'▼');b.type='button';b.disabled=running;
         b.setAttribute('aria-label',(d>0?'增加':'减少')+title);
         const step=()=>{input.value=String(Math.min(max,Math.max(min,(Number.isFinite(normalize())?normalize():value)+d)))};
         b.onpointerdown=e=>{
           if(!e.isPrimary||e.button!==0||held)return;
-          e.preventDefault();b.setPointerCapture(e.pointerId);held=true;step();
+          e.stopPropagation();e.preventDefault();b.setPointerCapture(e.pointerId);held=true;step();
           window.addEventListener('blur',finish);
           repeat=setTimeout(function tick(){
             if(!held||!wrap.isConnected)return finish();
@@ -436,7 +455,7 @@ function mount(readSave,iconImg){
           },340);
         };
         b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>{if(held)finish()};
-        b.onclick=e=>{if(e.detail===0){step();finish()}};
+        b.onclick=e=>{e.stopPropagation();if(e.detail===0){step();finish()}};
         wrap.append(b);
       }
       wrap.isHeld=()=>held;
@@ -851,7 +870,41 @@ function mount(readSave,iconImg){
     const expandedXray=new Set();
 
 
-    let startedAt=null,clock=null;
+    let startedAt=null,clock=null,fastPoll=null,shownPct=0,targetPct=0,pctFrame=0;
+    function stopProgressAnim(){
+      if(pctFrame){cancelAnimationFrame(pctFrame);pctFrame=0}
+      shownPct=targetPct=0;
+    }
+    function setProgressSmooth(next){
+      const clamped=Math.max(0,Math.min(100,Number(next)||0));
+      if(clamped<targetPct&&clamped<=5)shownPct=clamped;
+      targetPct=Math.max(targetPct,clamped);
+      if(!shownPct&&targetPct>0)shownPct=Math.min(1,targetPct);
+      if(!pctFrame){
+        const tick=()=>{
+          const diff=targetPct-shownPct;
+          if(Math.abs(diff)<=.15){
+            shownPct=targetPct;
+            progress.value=shownPct;
+            percent.textContent=Math.round(shownPct)+'%';
+            pctFrame=0;
+            return;
+          }
+          shownPct+=diff*.24;
+          progress.value=shownPct;
+          percent.textContent=Math.round(shownPct)+'%';
+          pctFrame=requestAnimationFrame(tick);
+        };
+        pctFrame=requestAnimationFrame(tick);
+      }
+    }
+    function setFastPoll(on){
+      if(on){
+        if(!fastPoll)fastPoll=setInterval(()=>{if(!module.hidden)void perform('status',{passive:true})},300);
+      }else if(fastPoll){
+        clearInterval(fastPoll);fastPoll=null;
+      }
+    }
     function showTime(element,milliseconds){
       const seconds=Math.floor(Math.max(0,milliseconds)/1000);
       const pad=n=>String(n).padStart(2,'0');
@@ -942,7 +995,7 @@ function mount(readSave,iconImg){
       if(data?.error||!data){
         status.textContent=data?.error||'还没连接到游戏页。';
         stopButton.hidden=progressRow.hidden=true;
-        setClock(null);
+        setClock(null);setFastPoll(false);stopProgressAnim();
         completedTime.hidden=true;
         results.replaceChildren();
         return;
@@ -959,11 +1012,13 @@ function mount(readSave,iconImg){
       deepHint.textContent=data.deepHint||'';
       stopButton.hidden=!data.paused&&(!running||data.sampling&&data.ready);
       setClock(running?data.startedAt:null);
+      setFastPoll(running);
       completedTime.hidden=running||!Number.isFinite(data.elapsedMs);
       if(!completedTime.hidden)showTime(finished,data.elapsedMs);
       if(running){
-        progress.value=data.progress;
-        percent.textContent=data.progress+'%';
+        setProgressSmooth(data.progress);
+      }else{
+        stopProgressAnim();
       }
       if(data.progressOnly)return;
       const modelKey=JSON.stringify(data,(k,v)=>k==='now'||k==='elapsedMs'?undefined:v);
@@ -1031,28 +1086,40 @@ function mount(readSave,iconImg){
       }else history.append(create('p','还没有可以显示的记录。'));
       let xraySec=null;
       if(data.xray?.trips?.length){
-        xraySec=foldSection('晶洞透视（未来 '+data.xray.trips.length+' 趟）','','mine-xray-fold',true);
-        const sumEl=xraySec.querySelector('summary');
-        const controls=create('div',null,'mine-xray-controls');
-
+        const xrayOpen=foldStates.has('mine-xray-fold')?foldStates.get('mine-xray-fold'):true;
+        xraySec=create('section',null,'casino-block mine-fold mine-xray-fold'+(xrayOpen?' is-open':''));
+        const head=create('div',null,'mine-xray-head');
+        const toggle=create('button','晶洞透视','mine-xray-toggle');
+        toggle.type='button';toggle.setAttribute('aria-expanded',String(xrayOpen));
+        toggle.title='展开或收起晶洞透视（当前 '+data.xray.trips.length+' 趟）';
+        const body=create('div',null,'mine-xray-body');
+        body.hidden=!xrayOpen;
+        toggle.onclick=()=>{
+          const next=body.hidden;
+          body.hidden=!next;
+          xraySec.classList.toggle('is-open',next);
+          toggle.setAttribute('aria-expanded',String(next));
+          if(trainer===who()){foldStates.set('mine-xray-fold',next);saveFoldStates();}
+        };
         const tripWrap=stepper('mine-xray-trips','透视趟数',scanTrips,5,50,running,n=>{
           scanTrips=n;void prefs.set({[scanTripsKey]:n}).catch(()=>{});
         });
         const depthWrap=stepper('mine-xray-depth','模拟层数',scanDepth,0,1000,running,n=>{
           scanDepth=n;void prefs.set({[scanDepthKey]:n}).catch(()=>{});
         });
-        const more=create('button','其他物品','hub-other');more.type='button';more.id='mine-xray-other';more.setAttribute('aria-pressed',String(other));more.onclick=e=>{e.stopPropagation();e.preventDefault();other=!other;render(lastData)};if(sumEl)sumEl.append(more);
-        controls.append(tripWrap,depthWrap);
-        xraySec.append(controls,create('div','从下一趟起按每天用完次数估算，透视趟数不影响今日排程。假设每趟挖到所选层数，开洞顺序先计库存和在途。','hub-caption'));
+        const more=create('button','其他物品','hub-other');more.type='button';more.id='mine-xray-other';more.setAttribute('aria-pressed',String(other));more.onclick=e=>{e.stopPropagation();e.preventDefault();other=!other;render(lastData)};
+        head.append(toggle,tripWrap,depthWrap,more);
+        xraySec.append(head,body);
+        body.append(create('div','从下一趟起按每天用完次数估算，透视趟数不影响今日排程。假设每趟挖到所选层数，开洞顺序先计库存和在途。','hub-caption'));
         const bands=data.xray.bands||[],rate=x=>+(100*x).toFixed(4)+'%';
         if(bands.length){
           const boost=create('div',null,'mc-mine-rate');
           boost.append(create('b','至尊概率 · 单次掉落抽取'));
           for(const b of bands)boost.append(create('div','F'+b.from+' 起　墙壁 '+rate(b.wall)+'　守卫 '+rate(b.guard)));
           boost.append(create('small','按当前掉落池归一化。每层可能抽取多次，起点加成影响抽取次数。'));
-          xraySec.append(boost);
+          body.append(boost);
         }
-        if(data.cloud)xraySec.append(create('div','联网派遣时，晶洞的层数、数量和品质可能与透视不同。','hub-caption'));
+        if(data.cloud)body.append(create('div','联网派遣时，晶洞的层数、数量和品质可能与透视不同。','hub-caption'));
         const list=create('div',null,'mine-xray-list');
         for(const t of data.xray.trips){
           const isOpen=expandedXray.has(t.runN);
@@ -1066,11 +1133,6 @@ function mount(readSave,iconImg){
             create('small',t.isToday?'今日':t.dayOffset===1?'次日':'+'+t.dayOffset+'天','mine-xray-day')
           );
           const midEl=create('span',t.bestStart+'层起','mine-xray-start');
-          const deepFloors=[...new Set(t.byStart.flatMap(o=>o.supremeFloors.filter(f=>f>=250)))].sort((a,b)=>a-b);
-          if(deepFloors.length){
-            const deepLine=create('small','高层至尊 · F'+deepFloors.join(' / F')+'（各起点合并）','mc-deep-line');
-            itemWrap.append(deepLine);
-          }
           const rightEl=create('span',null,'mine-xray-loot');
           if(other)rightEl.append(valuesBox(t.goods));
           else{
@@ -1111,7 +1173,7 @@ function mount(readSave,iconImg){
           }
           list.append(itemWrap);
         }
-        xraySec.append(list);
+        body.append(list);
       }
 
       const detailKey=el=>el.dataset.key||el.querySelector('summary')?.textContent.split(/[·（#\d]/)[0].trim();
