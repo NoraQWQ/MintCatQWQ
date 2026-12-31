@@ -1,5 +1,8 @@
 /* Newest first. Keep previous entries when adding a release. */
 globalThis.PCPGameNews=Object.freeze({
+  '2.5.1':[
+    ['捕获 k 值','抓齐全部游走神兽后，列表自动略过只能捕获游走神兽的节点，向后补足可用节点。其他首领的 k 值、垫投数和金莓提示保持不变。','friend-ball']
+  ],
   '2.5.0':[
     ['捕获 k 值','训练家卡片上点「捕获 k 值」，查看下一投能抓哪些首领、还需垫几投、是否需要金色蔓莓果。游走神兽也计入同一序列，背包有大师球时会提示自动消耗。','friend-ball'],
     ['离线预测','右侧按钮沿用原来的刷新流程。查看预计捕获时间，或试算对战塔和糖果工厂能到达的最高层。','explorer-kit'],

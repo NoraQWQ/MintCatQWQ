@@ -217,7 +217,9 @@
       }
       if(b.active)panel.append(el('small','存档中金莓生效至 '+clock(b.active)+'，请按投球时果效判断。'));
       panel.append(buttons,list);
-      const filters=[['全部',()=>true],['阿尔宙斯',r=>r.free.includes('阿尔宙斯')],['游走神兽',r=>r.free.includes('游走神兽')||r.berry.includes('游走神兽')],['需金莓',r=>r.berry.length||r.current===2]];
+      const filters=[['全部',()=>true],['阿尔宙斯',r=>r.free.includes('阿尔宙斯')]];
+      if(!b.roamComplete)filters.push(['游走神兽',r=>r.free.includes('游走神兽')||r.berry.includes('游走神兽')]);
+      filters.push(['需金莓',r=>r.berry.length||r.current===2]);
       if(t)filters.push(['当前目标',r=>r.current]);
       let selected=0,limit=4;
       function draw(){
@@ -343,7 +345,7 @@
         refresh.type=close.type='button';bar.append(refresh,close);drawer.append(bar,note,result);
         note.setAttribute('role','status');
         let version=0,monitor,release=()=>{},source='';
-        const signature=s=>JSON.stringify([identity(s),s?.bossN,s?.items?.['master-ball'],s?.adv?.zone,s?.adv?.event?.id,
+        const signature=s=>JSON.stringify([identity(s),s?.bossN,s?.roam?.caught,s?.items?.['master-ball'],s?.adv?.zone,s?.adv?.event?.id,
           s?.adv?.battle?.roam,s?.adv?.battle?.enemies?.[0]?.id,s?.legTries,s?.raids?.pity,s?.buffs?.capture,s?.elite?.[s?.adv?.zone?.id]?.mc?.tries,s?.elite?.[s?.adv?.zone?.id]?.cx?.tries]);
         function hide(){
           ++version;release();clearInterval(monitor);result.replaceChildren();drawer.hidden=true;

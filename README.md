@@ -1,10 +1,10 @@
-# 薄荷猫QWQ (MintCatQWQ) v2.5.0
+# 薄荷猫QWQ (MintCatQWQ) v2.5.1
 
 PokeCatch Online 本地助手（Chrome / Edge 扩展 + iOS 用户脚本），作者 **NoraQWQ**。所有核心计算、语言包、精英战斗模拟与预览均在本机运行，不上传存档。
 
 ## 安装与回退
 
-1. 下载 [MintCatQWQ-v2.5.0.zip](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.5.0.zip) 并解压（也可以直接克隆本仓库根目录加载）。如已装旧版或同类插件，请先停用，避免多个面板同时运行。
+1. 下载 [MintCatQWQ-v2.5.1.zip](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.5.1.zip) 并解压（也可以直接克隆本仓库根目录加载）。如已装旧版或同类插件，请先停用，避免多个面板同时运行。
 2. 在 Chrome 打开 `chrome://extensions/`（或 Edge 打开 `edge://extensions/`），开启开发者模式，点击「加载已解压的扩展程序」，选择直接包含 `manifest.json` 的目录并保留该目录。
 3. 刷新游戏页，点击悬浮条上的薄荷猫图标打开面板。拖动标题栏可移动，拖动边缘可缩放。
 4. 回退时停用新版、启用旧版并刷新游戏页面。请保留网站数据，清除网站数据可能移除本地存档和标记。
@@ -14,6 +14,8 @@ PokeCatch Online 本地助手（Chrome / Edge 扩展 + iOS 用户脚本），作
 ## 捕获 k 值
 
 点训练家卡片上左侧「捕获 k 值」可展开表格，点同一按钮收起。每次触发首领投球判定时，成功或失败都推进一个 k。对战失败、只遇见游走神兽或满仓跳过不计。列表按捕获类别显示无需金莓、需要金莓及垫投数，未发生投球时不扣次数。卡片不要求刷新游戏，读取的是最近保存的进度。
+
+捕获全部地区所有游走神兽后，自动隐藏游走专属节点和筛选按钮，按原投球序号继续向后查找。尚未解锁的地区仍计入全收集目标。
 
 当前规则下阿尔宙斯、异色神兽和超级团体战的基础率为 1%，金色蔓莓果无效。每日异色为 1% 到 1.5%，普通神兽约 1.1765% 到 1.7647%，游走神兽为 4% 到 6%。游走遭遇有大师球时优先消耗并占用一投。目标本身的保底和其他目标垫投分开计算。
 
@@ -27,7 +29,7 @@ PokeCatch Online 本地助手（Chrome / Edge 扩展 + iOS 用户脚本），作
 
 ## iOS 用户脚本
 
-下载 [MintCatQWQ-v2.5.0.user.js](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.5.0.user.js)。
+下载 [MintCatQWQ-v2.5.1.user.js](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.5.1.user.js)。
 新版扩展的更新页可选下载 ZIP 或 iOS JS。将 .user.js 导入用户脚本管理器，允许访问游戏站点后刷新。请避免同时启用多个版本。
 
 脚本需要支持页面环境、文档启动时运行、DecompressionStream、Web Worker 和 WebAssembly。脚本随包带有本地资源，更新时从扩展更新页重新下载并替换。它不包含扩展的后台更新服务和文件夹覆盖功能。
@@ -169,6 +171,10 @@ PokeCatch Online 本地助手（Chrome / Edge 扩展 + iOS 用户脚本），作
 
 
 ## 本版更新
+
+- 已抓齐游走神兽的训练家只看仍可使用的命中节点，垫投次数仍按完整序列计算。
+
+## v2.5.0
 
 - 首页新增独立的捕获 k 值按钮。离线预测继续查看预计捕捉时刻和爬层结果。
 - 培育屋加入可点图标、阶级表、许愿与采矿概率、搭配和蛋闪自动倍率。

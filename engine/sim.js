@@ -313,9 +313,16 @@
     add('超级团体战（普／异）',rare,false);
     add('每日异色',daily,true);
     add('普通神兽',normal,true);
-    add('游走神兽',C.ROAMING?.CATCH,true);
+    // Roaming.free also excludes locked regions. Only the caught list proves
+    // completion. Drop this category before filling the 32 useful rows.
+    const groups=C.ROAMING?.GROUPS;
+    const roamIds=Array.isArray(groups)&&groups.every(g=>Array.isArray(g?.ids)&&g.ids.length)
+      ?groups.flatMap(g=>g.ids):[];
+    const caught=new Set(Array.isArray(save.roam?.caught)?save.roam.caught.map(String):[]);
+    const roamComplete=roamIds.length>0&&roamIds.every(id=>caught.has(String(id)));
+    if(!roamComplete)add('游走神兽',C.ROAMING?.CATCH,true);
     let target=null;
-    if(save.adv?.battle?.roam){
+    if(!roamComplete&&save.adv?.battle?.roam){
       const master=G.itemCount('master-ball')>0;
       target={label:'游走神兽',rate:master?1:C.ROAMING.CATCH,fruit:!master,master};
     }else if(raid){
@@ -360,8 +367,8 @@
 
     }
     const active=save.buffs?.capture;
-    const roamers=(C.ROAMING?.GROUPS||[]).flatMap(g=>g.ids).filter(k=>ns.Roaming?.free(k)).map(k=>G.DEX[k]?.name).filter(Boolean);
-    return {start,rows,choices,target,hits,gold,roamers,master:G.itemCount('master-ball'),active:active?.key==='golden-razz-berry'&&active.until>save.lastTick?active.until:0};
+    const roamers=roamIds.filter(k=>!caught.has(String(k))&&ns.Roaming?.free(k)).map(k=>G.DEX[k]?.name).filter(Boolean);
+    return {start,rows,choices,target,hits,gold,roamers,roamComplete,master:roamComplete?0:G.itemCount('master-ball'),active:active?.key==='golden-razz-berry'&&active.until>save.lastTick?active.until:0};
   }
   async function simulate(api,rules,raw,fast,progress=()=>{},cancel=()=>false){
     const s=JSON.parse(raw),tick=Number(s.lastTick);
