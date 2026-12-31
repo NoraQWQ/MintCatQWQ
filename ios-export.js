@@ -12,14 +12,7 @@ function iosRuntime(version,assets,frames,runner){
     if(urls.has(path))return urls.get(path);
     let blob;
     if(Object.hasOwn(frames,path)){
-      let source=frames[path];
-      if(path==='elite.html'){
-        const refs={};
-        for(const name of Object.keys(assets)){
-          if(name.startsWith('elite-engine/')||name==='worker.js')refs[name]=url(name);
-        }
-        source=source.replace('/*LOCAL_ASSETS*/','globalThis.pcpAssets='+JSON.stringify(refs)+';');
-      }
+      const source=path==='engine/offline.html'?frames[path].replace('/*PCP_RUNNER*/',()=>JSON.stringify(runner).replace(/<\/script/gi,'<\\/script')):frames[path];
       blob=new Blob([source],{type:'text/html;charset=UTF-8'});
     }else{
       const bytes=readBytes(path);
@@ -46,9 +39,11 @@ globalThis.pcpMakeIOS=function(files,version){
     return str(name);
   }
   const assets={},frames={};
+  const packed=str('engine/off-worker.js');
+  const runner=JSON.parse(packed.split('// PACKED RUNNER').pop().replace(/^\s*const offlineRunner\s*=\s*/,'').replace(/;\s*$/,''));
+  const offlineFrame=packed.slice(0,packed.indexOf('// PACKED RUNNER'))+'\nconst offlineRunner=/*PCP_RUNNER*/;';
   for(const name of [...set.keys()].sort()){
-    if(name.startsWith('elite-engine/')||name==='worker.js')continue;
-    if(!/^(?:icons\/[\w.-]+\.(?:png|svg)|atlas\.webp|engine\/(?:lang|app)\.gz|elite-engine\/(?:wasm|data)\/[\w.-]+\.gz|worker\.js)$/.test(name))continue;
+    if(!/^(?:icons\/[\w.-]+\.(?:png|svg)|atlas\.webp|engine\/(?:lang|app)\.gz)$/.test(name))continue;
     const bytes=get(name);
     let raw='';
     for(let i=0;i<bytes.length;i+=16384)raw+=String.fromCharCode(...bytes.subarray(i,i+16384));
@@ -57,10 +52,9 @@ globalThis.pcpMakeIOS=function(files,version){
   for(const name of ['engine/engine.html','ug-sandbox.html','engine/offline.html']){
     const prefix=name.slice(0,name.lastIndexOf('/')+1);
     frames[name]=str(name).replace(/<script( type="module")? src="([^"]+)"><\/script>/g,(_,kind,file)=>
-      '<script'+(kind||'')+'>'+(name==='elite.html'?'/*LOCAL_ASSETS*/':'')+
-      code(prefix+file).replace(/<\/script/gi,'<\\/script')+'\n</script>');
+      '<script'+(kind||'')+'>'+
+      (prefix+file==='engine/off-worker.js'?offlineFrame:code(prefix+file)).replace(/<\/script/gi,'<\\/script')+'\n</script>');
   }
-  const runner=JSON.parse(str('engine/off-worker.js').split('// PACKED RUNNER').pop().replace(/^\s*const offlineRunner\s*=\s*/,'').replace(/;\s*$/,''));
   const header=['// ==UserScript==','// @name         薄荷猫QWQ','// @namespace    NoraQWQ/pokecatch',
     '// @version      '+version,'// @author       NoraQWQ','// @description  PokeCatch 本地助手 · iOS',
     ...early.matches.map(site=>'// @match        '+site),

@@ -452,10 +452,14 @@ img.mc-fruit{width:18px;height:18px;object-fit:contain;image-rendering:pixelated
 }
 #pcp-panel #pcp-news-history details{border-top:1px solid var(--line);padding:6px 0}
 #pcp-panel #pcp-news-history summary{font-size:13px;font-weight:700;cursor:pointer;color:var(--accent);padding:7px 2px;line-height:1.5}
-#pcp-panel #pcp-news-history .news-subver{margin:10px 0 4px;padding-left:2px;font-size:11.5px;font-weight:750;color:var(--gold);letter-spacing:.03em;opacity:.92}
+#pcp-panel #pcp-news-history>details{margin-top:12px}
+#pcp-panel #pcp-news-history details details{margin-left:10px;padding:2px 0}
+#pcp-panel #pcp-news-history details details summary{font-size:12px}
+#pcp-panel #pcp-eggs .mc-currency{display:inline-block;font:800 19px/1.25 system-ui,sans-serif;color:var(--ink);vertical-align:middle}
+#pcp-panel #pcp-eggs th .mc-currency{font-size:1em}
 #pcp-panel #pcp-news-history section{margin-top:6px}
-#pcp-panel #pcp-news-history details[open] summary{color:var(--gold)}
-#pcp-panel #pcp-eggs .mc-wish-table th:first-child{width:86px;min-width:76px;max-width:96px;font-variant-numeric:tabular-nums}
+#pcp-panel #pcp-news-history details[open]>summary{color:var(--gold)}
+#pcp-panel #pcp-eggs .mc-rank-table.mc-wish-table th:first-child{width:86px;min-width:76px;max-width:96px;font-variant-numeric:tabular-nums}
 #pcp-panel #pcp-eggs .mc-wish-table .mc-wish-k{display:block;font-size:10px;font-weight:500;color:var(--muted)}
 #pcp-panel #pcp-eggs .mc-wish-table td{padding:5px 4px;min-width:68px}
 #pcp-panel #pcp-eggs .mc-wish-table .mc-wish-amt{display:block;font-size:11px;line-height:1.25;margin-top:1px;color:var(--ink)}
@@ -468,8 +472,13 @@ img.mc-fruit{width:18px;height:18px;object-fit:contain;image-rendering:pixelated
 #pcp-panel #pcp-eggs .mc-solo .mc-wish-table th:first-child{width:38%;max-width:none}
 
 #pcp-panel #pg-support-view,#pcp-panel #pg-support-body{min-width:0;max-width:100%}
-#pcp-panel #pcp-eggs .mc-grid-wrap{width:100%;overscroll-behavior-x:contain;max-height:none;overflow-x:auto;overflow-y:visible;isolation:isolate}
+#pcp-panel #pcp-eggs .mc-grid-wrap{width:100%;container-type:inline-size;overscroll-behavior-x:contain;max-height:none;overflow-x:auto;overflow-y:visible;isolation:isolate}
 #pcp-panel #pcp-eggs table.mc-rank-table{display:table;width:100%;min-width:590px;table-layout:auto}
+#pcp-panel #pcp-eggs table.mc-rank-table.mc-wish-table{min-width:500px;table-layout:fixed}
+/* Keep whole rank columns beside the 86px pinned label in narrow panels. */
+@container (max-width:499px){#pcp-panel #pcp-eggs .mc-grid-wrap:not(.mc-solo) .mc-wish-table{width:calc(120cqw - 17.2px)}}
+@container (max-width:430px){#pcp-panel #pcp-eggs .mc-grid-wrap:not(.mc-solo) .mc-wish-table{width:calc(150cqw - 43px)}}
+@container (max-width:361px){#pcp-panel #pcp-eggs .mc-grid-wrap:not(.mc-solo) .mc-wish-table{width:calc(200cqw - 86px)}}
 #pcp-panel #pcp-eggs .mc-solo table.mc-rank-table{min-width:0}
 #pcp-panel #pcp-eggs .mc-rank-table thead{display:table-header-group;position:static}
 #pcp-panel #pcp-eggs .mc-rank-table tbody{display:table-row-group;position:static}

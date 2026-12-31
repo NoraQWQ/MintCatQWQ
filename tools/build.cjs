@@ -4,8 +4,17 @@ process.chdir(path.join(__dirname,'..'));
 const dir='engine/', read=f=>fs.readFileSync(dir+f+'.js','utf8');
 const wrapper=read('off-worker').split('// PACKED RUNNER')[0];
 const runner=[`if(!self.crypto.randomUUID)self.crypto.randomUUID=()=>{const a=self.crypto.getRandomValues(new Uint8Array(16));a[6]=64|a[6]&15;a[8]=128|a[8]&63;return Array.from(a,(x,i)=>([4,6,8,10].includes(i)?'-':'')+x.toString(16).padStart(2,'0')).join('')};`,read('game-runtime'),read('engine-core'),read('sim'),read('native-elite'),`
-self.onmessage=async({data:{id,rules,raw,fast,elite,catchOnly,eliteAction,job,startIdx,endIdx,slices}})=>{
+let session;
+self.onmessage=async({data})=>{
+ const {id,fast,catchOnly,eliteAction,job,startIdx,endIdx,slices,ticket}=data;
  try{
+ if(eliteAction==='warm'||eliteAction==='prepare')session={ticket,rules:data.rules,raw:data.raw,elite:data.elite};
+ if(eliteAction&&(!session||ticket!==session.ticket))throw Error('本轮试算已结束，请重新计算。');
+ const {rules,raw,elite}=eliteAction?session:data;
+ if(eliteAction==='warm'){
+   PCPNativeElite.warm(PCCEngine,rules,raw);
+   postMessage({id,ready:true});return;
+ }
  if(catchOnly){
    const {ns,env}=PCCEngine.boot(rules.src,rules.lang,Date.now());
    const s=JSON.parse(raw);

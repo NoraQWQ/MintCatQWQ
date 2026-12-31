@@ -26,18 +26,23 @@
       names[id]=G.DEX[id]?.name||(id===765?'智挥猩（未开放）':'#'+id);
       open[id]=!!G.DEX[id]&&!!G.supportKey(id);
     }
-    for(const id of new Set([...Object.keys(S.seek.v),...Object.keys(S.wish.gifts)]))items[id]=ns.ITEM_NAMES[id]||cfg.BERRIES[id]?.name||id;
-    const gifts=S.eggs.v.map((_,rank)=>{
-      const available=G.wishGifts(rank),total=available.reduce((n,v)=>n+v.w,0);
-      return Object.fromEntries(available.map(v=>[v.key,{n:v.n,p:v.w/total,t:v.t}]));
-    });
-    const wishes=Math.max(0,Math.floor(+pen.prep?.wishes||0));
-    const wishLeft=typeof G.penWish==='function'?G.penWish():null;
-    const wishHasRoom=typeof G.hasRoom==='function'?!!G.hasRoom():true;
-    const wishPools=S.eggs.v.map((_,rank)=>{
+    // Since 0.6.41 Jirachi has a separate daily draw. Game.wishLeft()
+    // migrates the older counter on this sandbox copy, when present.
+    const wish=ns.CONFIG.WISH;
+    if(!wish?.gifts||!G.wishMon||!G.wishRank||!G.wishLeft)throw Error('本地许愿规则需要更新。');
+    const mon=G.wishMon(),wishLeft=G.wishLeft();
+    const wishes=Math.max(0,Math.floor(Math.max(+G.S.wish?.n||0,+pen.prep?.wishes||0)));
+    const wishRank=mon?G.wishRank(mon):null;
+    const wishKeys=Object.keys(wish.gifts);
+    const count=Math.max(...Object.values(wish.gifts).map(x=>x.w.length));
+    for(const id of new Set([...Object.keys(S.seek.v),...wishKeys]))items[id]=ns.ITEM_NAMES[id]||cfg.BERRIES[id]?.name||id;
+    const wishHasRoom=G.hasRoom?.()??true;
+    const wishPools=Array.from({length:count},(_,rank)=>{
       const list=G.wishGifts(rank);
       return {list,total:list.reduce((n,v)=>n+v.w,0)};
     });
+    const gifts=wishPools.map(({list,total})=>Object.fromEntries(
+      list.map(({key,n,w,t})=>[key,{n,p:w/total,t}])));
     const eggPool=ns.Tower?.eggList?.()||[];
     const zhName=id=>ns.I18N_DATA?.['zh-Hans']?.pokemon?.[id]?.[0]||G.DEX[id]?.name||('#'+id);
     const wishRows=[];
@@ -63,8 +68,8 @@
     const xp=G.penGuests().map(({mon})=>({id:mon.id,name:G.DEX[mon.id]?.name||'#'+mon.id,shiny:!!mon.shiny,
       rate:(mon.shiny?cfg.SHINY_CANDY_MULT:1)*(1+G.supportXp(mon))}));
     const eggRank=ditto?.shiny?G.supportRank(ditto):null;
-    return {S,tiers,auto,eggRank,hasDitto:!!ditto,active,names,items,open,mega,gifts,wishes,wishLeft,wishHasRoom,wishRows,geodes,xp,slots:G.penOpen('support'),
-      candyXP:S.candy.size.map(x=>ns.CONFIG.EXP_CANDIES['exp-candy-'+x].xp),xpMult:cfg.SHINY_CANDY_MULT,minutes:cfg.CANDY_MIN,geodeOpen:G.supportOpen('geode'),hold:cfg.SUPPORT_HOLD_MS/36e5};
+    return {S,tiers,auto,eggRank,hasDitto:!!ditto,active,names,items,open,mega,gifts,wishKeys,wishRank,wishes,wishLeft,wishHasRoom,wishRows,geodes,xp,slots:G.penOpen('support'),
+      candyXP:S.candy.size.map(x=>ns.CONFIG.EXP_CANDIES['exp-candy-'+x].xp),xpMult:cfg.SHINY_CANDY_MULT,minutes:cfg.CANDY_MIN,geodeOpen:G.supportOpen('geode')};
   }
 
   function eggs({ns}, save, opts={}) {

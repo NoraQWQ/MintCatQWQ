@@ -34,7 +34,7 @@
   }
   const standalone=location.protocol==='chrome-extension:';
   const sites=globalThis.PCPCommon?.ORIGINS||new Set(['https://pokecatch-online.app','https://pokecatch-online.netlify.app','https://pokecatch-online.pages.dev']);
-  const EMBEDDED_BUILD='95b6422fe0';
+  const EMBEDDED_BUILD='b24eef4629';
   const bundled=async()=>({...await PCPLocal.rules(),build:EMBEDDED_BUILD,live:false});
   let origin=standalone?null:location.origin,ready,known;
   // Keep verified rules in this origin's IndexedDB. A fresh bootstrap is still
@@ -202,7 +202,10 @@
     const ev=save.adv?.event;
     const raid=ev?.raid?ev:null;
     const foeId=zone?.foe??zone?.id;
-    const masterBalls=src.includes('delete E.items["master-ball"]')?0:Number(save.items?.['master-ball']||0);
+    // The game's save migration removes legacy inventory balls. Its
+    // minified state variable changes across builds. Raid pity is separate.
+    const carried=Number(save.items?.['master-ball']||0);
+    const masterBalls=carried>0&&!/\bdelete\s+[\w$]+\.items\[["']master-ball["']\]/.test(src)?carried:0;
     let target=null;
     if(!roamComplete&&save.adv?.battle?.roam){
       const hasMaster=masterBalls>0;

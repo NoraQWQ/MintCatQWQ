@@ -462,11 +462,10 @@
 
   let cached = null;
   function getEngine(api, rules, raw) {
-    const sig = String(rules.build || '') + '|' + String(rules.src?.length || 0);
-    if (!cached || cached.sig !== sig) {
+    if (!cached || cached.build !== rules.build || cached.src !== rules.src || cached.lang !== rules.lang) {
       const booted = api.boot(rules.src, rules.lang, Date.now(), { mutable: true });
       const resetCaches = installEliteAccel(booted.ns);
-      cached = { sig, ns: booted.ns, env: booted.env, resetCaches, raw: null, save: null };
+      cached = { build:rules.build, src:rules.src, lang:rules.lang, ns: booted.ns, env: booted.env, resetCaches, raw: null, save: null };
     }
     if (raw != null && cached.raw !== raw) {
       const s = JSON.parse(raw);
@@ -478,6 +477,7 @@
       cached.resetCaches();
       cached.raw = raw;
       cached.save = s;
+      cached.roster = cached.index = null;
     }
     return cached;
   }
@@ -584,9 +584,8 @@
     return { id, foes: [foe], tier, rank, zone, nodes: [node], teamKey: 'zone:' + id, title: G.DEX[foe].name + ' · ' + tiers[tier] + (chroma || !tier ? '捕捉战' : '') };
   }
 
-  function encounter(ns, save, t, team, seed) {
+  function encounter(ns, save, t, team, seed, u=team.map(m=>m.uid)) {
     const { Game: G, Adventure: A } = ns;
-    const u = team.map((m) => m.uid);
     const state = makeBattleState(save, team, u, t.nodes, t.teamKey, t.zone ? t.id : null);
     return G.sandbox(state, () => {
       const a = state.adv;
@@ -598,7 +597,7 @@
       G.setDice(G.awayDice(seed));
       try {
         G.healTeam();
-        if (signature(state.road) !== signature(u)) return null;
+        if(state.road.length!==u.length || !u.every(id=>state.road.includes(id)))return null;
         let lastTurn = 0;
         let rounds = 0;
         let damage = 0;
@@ -640,7 +639,7 @@
     });
   }
 
-  function candidates(ns, save, t, pool, old, prior) {
+  function candidates(ns, save, t, pool, old) {
     const { Game: G, Adventure: A, EliteTeam: E, CONFIG: C } = ns;
     const candState = {
       ...save,
@@ -701,7 +700,7 @@
         if (focused.some((m, i) => m.ban?.length > (base[i].ban?.length || 0))) teams.push(focused);
       }
       const allUsed = new Set(Object.values(old).flatMap((rows) => rows.flatMap((x) => x.u)));
-      if (allUsed.size || prior.size) add(build((x) => x.w - (allUsed.has(key(x.m)) || prior.has(key(x.m)) ? 10 : 0)));
+      if (allUsed.size) add(build((x) => x.w - (allUsed.has(key(x.m)) ? 10 : 0)));
       const byKey = new Map(list.map((m) => [key(m), m]));
       const past = [save.eventTeams?.[t.teamKey], save.team, ...(old[t.tier] || []).slice(0, 2).map((v) => v.u)];
       for (const ids of past) {
@@ -759,12 +758,21 @@
     });
   }
 
-  function buildPool(ns, s, input) {
-    const G = ns.Game;
-    const index = new Map([...s.mons, ...(s.under?.slots || []).flatMap((x) => x?.mons || [])].map((x) => [key(x), x]));
-    const map = new Map(input.keys.map((k, i) => [k, { index: i, id: index.get(k)?.id }]));
-    const pool = input.keys.map((k) => index.get(k)).filter((m) => m && G.DEX[m.id] && !m.lent);
-    return { index, map, pool };
+  // One roster per isolated snapshot, shared by preparation, trials and
+  // the final report. Ordering matters for exclusion and formation slots.
+  function buildPool(eng, keys) {
+    const last=eng.roster;
+    if(last && keys.length===last.keys.length && keys.every((k,i)=>k===last.keys[i]))return last;
+    const {ns,save}=eng,G=ns.Game;
+    const index=eng.index??=new Map([...save.mons,...(save.under?.slots||[]).flatMap(x=>x?.mons||[])].map(m=>[key(m),m]));
+    const map=new Map(),pool=[],members=new Map();
+    for(let i=0;i<keys.length;i++){
+      const k=keys[i],m=index.get(k);
+      map.set(k,{index:i,id:m?.id});
+      if(!m||!G.DEX[m.id]||m.lent)continue;
+      pool.push(m);members.set(k,m);
+    }
+    return eng.roster={index,map,pool,members,keys:keys.slice()};
   }
 
   function runSpecialTrial(ns, s, opts, team, seed, node, floor, limit) {
@@ -835,7 +843,7 @@
     if (!['candy', 'bloc'].includes(opts.mode) && opts.towerSubMode !== 'climb' && ![100, 300, 1000].includes(opts.runs) || !ns.EliteTeam?.team || !ns.Adventure?.step) {
       throw Error('游戏战斗接口或场数不符合预期。');
     }
-    const { map, pool } = buildPool(ns, s, input);
+    const { map, pool } = buildPool(eng, input.keys);
 
     if (['tower', 'bloc', 'candy'].includes(opts.mode)) {
       const { Adventure: A, Tower: T, CandyRun: C, BlocBoss: B, CONFIG: cfg } = ns;
@@ -942,14 +950,25 @@
     const t = target(ns, opts, tier);
     const old = t.zone ? previous(s, t.id, input.history) : {};
     progress({ tier: tiers[tier], i: 0, n: opts.runs, part: 1, total: 1 });
-    const choices = candidates(ns, s, t, pool, old, new Set());
-    function evalShort(team, n, offset) {
+    const choices = candidates(ns, s, t, pool, old);
+    function evalShort(team, n, offset, cutoff) {
+      const u=team.map(m=>m.uid);
       let wins = 0;
       let alive = 0;
       let rounds = 0;
       let damage = 0;
       for (let i = 0; i < n; i++) {
-        const trial = encounter(ns, s, t, team, offset + i);
+        // Even winning every remaining battle cannot beat this shortlist.
+        // Keep exact ties for the damage and speed tie-breakers.
+        if (cutoff) {
+          const left = n - i, bestWins = wins + left;
+          if (opts.speedFarm) {
+            const fastest = (rounds + left) / bestWins;
+            if (bestWins / n / fastest < cutoff.score[0]) return null;
+          } else if (bestWins < cutoff.wins ||
+              (bestWins === cutoff.wins && alive + left * team.length < cutoff.alive)) return null;
+        }
+        const trial = encounter(ns, s, t, team, offset + i,u);
         if (!trial) return null;
         if (trial.won) {
           wins++;
@@ -961,15 +980,25 @@
       const speed = wins ? rounds / wins : Infinity;
       const rate = wins / n;
       const score = opts.speedFarm ? [wins ? rate / speed : 0, rate, damage / n, alive] : [rate, alive / n, damage / n, -speed];
-      return { team, score };
+      return { team, score, wins, alive };
     }
     const compare = (a, b) => {
       for (let i = 0; i < a.score.length; i++) if (a.score[i] !== b.score[i]) return b.score[i] - a.score[i];
       return 0;
     };
-    const shortlist = choices.map((team) => evalShort(team, 6, 1000)).filter(Boolean).sort(compare).slice(0, 3);
-    if (!shortlist.length) throw Error('未找到符合当前游戏出战限制的队伍，请检查排除项。');
-    const best = shortlist.map((r) => evalShort(r.team, 24, 3000)).filter(Boolean).sort(compare)[0];
+    const shortlist=[];
+    for(const team of choices){
+      const result=evalShort(team,6,1000,shortlist[2]);
+      if(!result)continue;
+      shortlist.push(result);shortlist.sort(compare);
+      if(shortlist.length>3)shortlist.pop();
+    }
+    let best;
+    for(const {team} of shortlist){
+      const r=evalShort(team,24,3000,best);
+      if(r&&(!best||compare(r,best)<0))best=r;
+    }
+    if(!best)throw Error('未找到符合当前游戏出战限制的队伍，请检查排除项。');
     return {
       done: false,
       kind: 'search',
@@ -985,11 +1014,10 @@
     };
   }
 
-  function resolveTeamSpec(pool, job) {
+  function resolveTeamSpec({pool,members}, job) {
     if (job.climb || !job.teamSpec) return pool;
-    const byKey = new Map(pool.map((m) => [key(m), m]));
     return job.teamSpec.map((spec) => {
-      const m = byKey.get(spec.uid);
+      const m = members.get(spec.uid);
       if (!m) throw Error('团队成员解析失败。');
       if (spec.ban && spec.ban !== m.ban) return { ...m, ban: spec.ban };
       return m;
@@ -1001,8 +1029,7 @@
     const eng = getEngine(api, rules, raw);
     const ns = eng.ns;
     const s = eng.save;
-    const { pool } = buildPool(ns, s, input);
-    const team = resolveTeamSpec(pool, job);
+    const team = resolveTeamSpec(buildPool(eng,input.keys),job);
 
     if (job.kind === 'special') {
       const single = opts.mode === 'tower' && opts.towerSubMode !== 'climb';
@@ -1021,14 +1048,14 @@
       return { stats };
     }
 
-    const t = target(ns, opts, job.tier);
+    const t = target(ns, opts, job.tier),uids=team.map(m=>m.uid);
     let wins = 0;
     let alive = 0;
     let rounds = 0;
     let damage = 0;
     let reported = 0;
     for (let i = startIdx; i < endIdx; i++) {
-      const trial = encounter(ns, s, t, team, job.offset + i);
+      const trial = encounter(ns, s, t, team, job.offset + i,uids);
       if (!trial) throw Error('未找到符合当前游戏出战限制的队伍，请检查排除项。');
       if (trial.won) {
         wins++;
@@ -1050,8 +1077,8 @@
     const eng = getEngine(api, rules, raw);
     const ns = eng.ns;
     const s = eng.save;
-    const { index, map, pool } = buildPool(ns, s, input);
-    const team = resolveTeamSpec(pool, job);
+    const roster=buildPool(eng,input.keys),{index,map,pool}=roster;
+    const team = resolveTeamSpec(roster, job);
 
     if (job.kind === 'special') {
       const candy = opts.mode === 'candy';
@@ -1139,5 +1166,8 @@
     return finish(api, rules, raw, input, job, [slice]);
   }
 
-  root.PCPNativeElite = { run, prepare, evalSlice, finish, encounter, target, previous };
+  function warm(api,rules,raw){
+    getEngine(api,rules,raw);
+  }
+  root.PCPNativeElite = { run, warm, prepare, evalSlice, finish, encounter, target, previous };
 })(globalThis);

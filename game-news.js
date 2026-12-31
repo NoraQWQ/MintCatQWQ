@@ -1,5 +1,10 @@
 /* Newest first. Keep previous entries when adding a release. */
 globalThis.PCPGameNews=Object.freeze({
+  '2.6.6':[
+    ['培育屋','同步游戏 0.6.41 的辅助效果和锁定时间。基拉祈可独立许愿，支持预览 0 至 Ⅴ 阶未来 10 次奖励。宝可梦币改用 ₽，全蛋即孵只显示文字。','mystery-egg'],
+    ['精英模拟','按新难度计算胜率。多核复测提前加载规则，同一轮计算复用队伍数据。','versus'],
+    ['捕获预测','脚本版已按新规则忽略旧存档中失效的大师球。','friend-ball']
+  ],
   '2.6.5':[
     ['精英模拟全面提速','重构精英隔离引擎运行时缓存与轻量战斗快照，并新增常驻多核 Worker 并行复测池，传说精英、精英联盟、世界首领、传说团体战、糖果工厂、宝可方块与对战塔全模式计算大幅提速，结果与原引擎逐场完全一致。','versus'],
     ['油猴脚本捕获 k 值','为 .user.js 脚本版新增纯 JS 捕获 k 值直算路径，电脑端油猴与 iOS 脚本均不再依赖 Worker/iframe 沙箱，不受站点 CSP 拦截即可秒开查看捕获 k 值。','friend-ball'],
@@ -80,40 +85,37 @@ globalThis.PCPGameNews=Object.freeze({
     ['离线预测','核对版本后复用本机规则，缩短重复预测的等待时间。','explorer-kit']
   ]
 });
-globalThis.pcpRenderNews=function(host,icon){
-  const current=typeof chrome!=='undefined'&&chrome.runtime?.getManifest?chrome.runtime.getManifest().version:'';
-  const seriesOf=v=>{const m=/^(\d+\.\d+)/.exec(String(v||''));return m?m[1]:String(v||'')};
-  const currentSeries=seriesOf(current);
-  const grouped=new Map();
-  for(const [version,entries] of Object.entries(globalThis.PCPGameNews)){
-    const key=seriesOf(version);
-    let list=grouped.get(key);
-    if(!list){list=[];grouped.set(key,list)}
-    list.push([version,entries]);
-  }
-  for(const [series,list] of grouped){
-    const group=document.createElement('details'),title=document.createElement('summary');
-    group.open=series===currentSeries;
-    const latestVer=list[0][0],latestEntries=list[0][1];
-    const total=list.reduce((n,[,e])=>n+e.length,0);
-    const label=list.length>1?'v'+series+'（至 '+latestVer+'）':'v'+latestVer;
-    title.textContent=label+'　'+latestEntries.map(x=>x[0]).slice(0,2).join(' · ')+(total>2?' 等':'');
-    group.append(title);
-    for(const [version,entries] of list){
-      if(list.length>1){
-        const sub=document.createElement('div');
-        sub.className='news-subver';
-        sub.textContent='v'+version;
-        group.append(sub);
-      }
-      for(const [heading,body,name] of entries){
-        const row=document.createElement('section'),b=document.createElement('strong'),p=document.createElement('p');
-        b.textContent=heading;p.textContent=body;
-        const img=icon?icon(name):document.createElement('img');
-        if(!icon){img.src=chrome.runtime.getURL('icons/'+name+'.png');img.alt=''}
-        row.append(img,b,p);group.append(row);
-      }
+globalThis.pcpRenderNews=function(host,icon,current){
+  const news=globalThis.PCPGameNews;
+  function fill(parent,version){
+    for(const [heading,body,name] of news[version]||[]){
+      const row=document.createElement('section'),b=document.createElement('strong'),p=document.createElement('p');
+      b.textContent=heading;p.textContent=body;
+      row.append(icon(name),b,p);
+      parent.append(row);
     }
-    host.append(group);
   }
+  fill(host,current);
+  const older=Object.keys(news).filter(x=>x!==current);
+  if(!older.length)return;
+  const archive=document.createElement('details'),summary=document.createElement('summary');
+  summary.textContent='历史公告';
+  archive.append(summary);host.append(archive);
+  let active;
+  archive.ontoggle=()=>{
+    if(!archive.open){if(active)active.open=false;return}
+    if(archive.childElementCount>1)return;
+    for(const version of older){
+      const item=document.createElement('details'),label=document.createElement('summary');
+      label.textContent='v'+version+'　'+news[version][0][0];
+      item.append(label);
+      item.ontoggle=()=>{
+        if(!item.open){while(item.childElementCount>1)item.lastChild.remove();return}
+        if(active&&active!==item)active.open=false;
+        active=item;
+        if(item.childElementCount===1)fill(item,version);
+      };
+      archive.append(item);
+    }
+  };
 };
