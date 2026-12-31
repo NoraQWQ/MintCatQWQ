@@ -98,6 +98,7 @@
 
     const rows = [];
     const hits = {};
+    let rareCount = 0;
     for (let step = 1; step <= 20000; step++) {
       const k = startK + step;
       let roll = 0;
@@ -119,13 +120,15 @@
         if (!hits.gold && (step >= target.guaranteed || passes(rateAtStep * (target.fruit ? goldMult : 1)))) hits.gold = step;
         if (!hits.swap && current) hits.swap = { step, berry: current === 2 };
       }
+      const isRare = free.includes('阿尔宙斯');
       if (
         (free.length || berry.length || current) &&
-        (rows.length < 32 || (!rows.some((r) => r.free.includes('阿尔宙斯')) && free.includes('阿尔宙斯')) || (!rows.some((r) => r.current) && current))
+        (rows.length < 32 || (isRare && rareCount < 12) || (!rows.some((r) => r.current) && current))
       ) {
+        if (isRare) rareCount++;
         rows.push({ step, k, free, berry, current, min: Math.pow(roll, 4) });
       }
-      if (rows.length >= 32 && rows.some((r) => r.free.includes('阿尔宙斯')) && (!target || (hits.free && hits.swap))) {
+      if (rows.length >= 32 && rareCount >= 12 && (!target || (hits.free && hits.swap))) {
         break;
       }
     }

@@ -195,61 +195,164 @@
       if(b.error){box.append(el('p',b.error,'of-advice'));return}
       const panel=el('section','','of-seq'),t=b.target,h=b.hits;
       const rate=x=>+(x*100).toFixed(4)+'%';
+      const fmtBoss=n=>Number(n).toLocaleString('zh-CN');
+      const remain=n=>'还剩第 '+n+' 球抓到';
+      const goldIcon=()=>{
+        const img=document.createElement('img');
+        img.className='mc-fruit of-berry-ic';
+        img.src='/assets/items/golden-razz-berry.png';
+        img.alt='金莓';img.title='金色蔓莓果';
+        img.width=18;img.height=18;
+        return img;
+      };
+      const put=(node,...parts)=>{
+        for(const p of parts){
+          if(p==='@gold')node.append(goldIcon());
+          else if(p instanceof Node)node.append(p);
+          else if(p)node.append(document.createTextNode(String(p)));
+        }
+        return node;
+      };
+      const labelOf=name=>name==='每日异色'?'每日团闪':name;
+
       panel.append(el('b','首领共用投球序列 · 已投 '+fmtBoss(b.start)+' 次'));
-      const tip=el('p','','of-seq-lead'),buttons=el('div','','of-seq-buttons'),list=el('div');
+      const tip=el('p','','of-seq-lead');
       const next=b.rows.find(r=>r.free.includes('阿尔宙斯'));
-      tip.textContent=next?'阿尔宙斯 · '+pad(next.step)+'，无需金莓':'本段未找到阿尔宙斯节点';
+      if(next)put(tip,'阿尔宙斯 · '+remain(next.step)+' · 无需 ', '@gold');
+      else tip.textContent='本段未找到阿尔宙斯节点';
       panel.append(tip);
       if(b.roamers?.length)panel.append(el('small','已解锁且未捕获的游走神兽　'+b.roamers.join('、')));
-      if(b.master)panel.append(el('p','背包有 '+b.master+' 个大师球。游走神兽会自动消耗一个，下一投 k='+(b.start+1)+' 必中；下表按不用大师球列出。','of-fruit'));
+      if(b.master)panel.append(el('p','背包有 '+b.master+' 个大师球。游走神兽会自动消耗一个，还剩第 1 球（k='+(b.start+1)+'）必中；下表按不用大师球列出。','of-fruit'));
       const roam=b.rows.find(r=>r.free.includes('游走神兽')||r.berry.includes('游走神兽'));
       if(roam&&!b.master){
         const plain=b.rows.find(r=>r.free.includes('游走神兽'));
-        panel.append(el('div','游走神兽 · k='+roam.k+' · '+pad(roam.step)+(roam.berry.includes('游走神兽')?'，需金莓'+(plain?'。无果第 '+plain.step+' 投（k='+plain.k+'）':''):'，无需金莓')));
+        const line=el('div','','of-seq-line');
+        if(roam.berry.includes('游走神兽')){
+          put(line,'游走神兽 · '+remain(roam.step)+' · 需 ','@gold','（k='+roam.k+'）');
+          if(plain)put(line,'；无果 '+remain(plain.step)+'（k='+plain.k+'）');
+        }else put(line,'游走神兽 · '+remain(roam.step)+' · 无需 ','@gold','（k='+roam.k+'）');
+        panel.append(line);
       }
-      function fmtBoss(n){return Number(n).toLocaleString('zh-CN')}
-      function pad(n){return n===1?'下一投可抓':'先垫 '+(n-1)+' 投，第 '+n+' 投切目标'}
       if(t&&h.swap){
-        panel.append(el('div',t.name+' · '+t.label+'　'+pad(h.swap.step)+(h.swap.berry?'，需金莓':'，无需金莓')));
-        panel.append(el('small','当前 '+rate(t.guaranteed===1?1:t.rate)+(t.fruit&&t.guaranteed!==1?'，金莓 '+rate(t.rate*b.gold):'')+
-          (t.guaranteed?' · 距保底 '+t.guaranteed+' 投':'')+
-          (h.free?'。连续打此目标，预计无果第 '+h.free+' 投'+(t.fruit?'，全程金莓第 '+h.gold+' 投':'')+'命中。':'')));
+        const tLine=el('div','','of-seq-line');
+        put(tLine,t.name+' · '+labelOf(t.label)+' · '+remain(h.swap.step)+' · '+(h.swap.berry?'需 ':'无需 '),'@gold');
+        panel.append(tLine);
+        const tSub=el('small');
+        put(tSub,'当前 '+rate(t.guaranteed===1?1:t.rate));
+        if(t.fruit&&t.guaranteed!==1)put(tSub,'，','@gold',' '+rate(t.rate*b.gold));
+        if(t.guaranteed)put(tSub,' · 距保底 '+t.guaranteed+' 球');
+        if(h.free){
+          put(tSub,'。连续打此目标，无果'+remain(h.free));
+          if(t.fruit)put(tSub,'，全程 ','@gold',' '+remain(h.gold));
+          put(tSub,'。');
+        }
+        panel.append(tSub);
       }
-      if(b.active)panel.append(el('small','存档中金莓生效至 '+clock(b.active)+'，请按投球时果效判断。'));
+      if(b.active){
+        const act=el('small','','of-seq-active');
+        put(act,'存档中 ','@gold',' 生效至 '+clock(b.active)+'，请按投球时果效判断。');
+        panel.append(act);
+      }
+
+      const cats=[
+        {key:'阿尔宙斯',label:'阿尔宙斯',defaultOn:true},
+        {key:'异色神兽',label:'异色神兽',defaultOn:true},
+        {key:'每日异色',label:'每日团闪',defaultOn:false},
+        {key:'普通神兽',label:'普通神兽',defaultOn:false},
+        {key:'游走神兽',label:'游走神兽',defaultOn:false,done:!!b.roamComplete},
+      ];
+      if(!(view.selected instanceof Set)){
+        view.selected=new Set(cats.filter(c=>c.defaultOn&&!c.done).map(c=>c.key));
+      }
+      if(typeof view.useBerry!=='boolean')view.useBerry=true;
+      let limit=view.limit||4;
+
+      const buttons=el('div','','of-seq-toggles'),list=el('div');
       panel.append(buttons,list);
-      const filters=[['全部',()=>true],['阿尔宙斯',r=>r.free.includes('阿尔宙斯')]];
-      if(!b.roamComplete)filters.push(['游走神兽',r=>r.free.includes('游走神兽')||r.berry.includes('游走神兽')]);
-      filters.push(['需金莓',r=>r.berry.length||r.current===2]);
-      if(t)filters.push(['当前目标',r=>r.current]);
-      let selected=Math.max(0,filters.findIndex(([name])=>name===view.label)),limit=view.limit||4;
-      const controls=filters.map(([label],i)=>{
-        const btn=el('button',label);btn.type='button';
-        btn.addEventListener('click',()=>{selected=i;view.label=label;limit=4;draw()});buttons.append(btn);
-        return btn;
+
+      const catBtns=cats.map(c=>{
+        const btn=el('button',c.label);btn.type='button';
+        if(c.done){
+          btn.disabled=true;btn.title='已抓齐全部游走神兽';
+          view.selected.delete(c.key);
+        }else{
+          btn.addEventListener('click',()=>{
+            if(view.selected.has(c.key))view.selected.delete(c.key);
+            else view.selected.add(c.key);
+            limit=4;draw();
+          });
+        }
+        buttons.append(btn);
+        return {cat:c,btn};
       });
+      const berryBtn=el('button','','of-berry-toggle');berryBtn.type='button';
+      berryBtn.title='默认吃金莓，点此切换是否包含需金莓的节点';
+      put(berryBtn,'@gold',' ×'+b.gold);
+      berryBtn.addEventListener('click',()=>{view.useBerry=!view.useBerry;limit=4;draw()});
+      buttons.append(berryBtn);
+
       function draw(){
         view.limit=limit;
-        controls.forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===selected)));
+        const selected=view.selected,useBerry=view.useBerry;
+        for(const {cat,btn} of catBtns)btn.setAttribute('aria-pressed',String(!cat.done&&selected.has(cat.key)));
+        berryBtn.setAttribute('aria-pressed',String(useBerry));
         list.replaceChildren();
-        const shown=b.rows.filter(filters[selected][1]);
-        for(const x of shown.slice(0,limit)){
-          const card=el('div','','of-node'),free=x.free.slice(),berry=x.berry.slice();
-          if(t&&x.current&&!free.includes(t.label)&&!(x.current===2&&berry.includes(t.label)))
-            (x.current===1?free:berry).push('当前·'+t.name);
-          card.append(el('b','第 '+x.step+' 投 · '+(x.step===1?'下一投':'先垫 '+(x.step-1)+' 投')),el('small','k='+x.k+'　判定门槛约 '+rate(x.min)));
-          if(free.length)card.append(el('div','无果可抓　'+free.join('、')));
-          if(berry.length)card.append(el('div','需金莓　'+berry.join('、'),'of-fruit'));
+        if(!selected.size){
+          list.append(el('small','请点选上方目标按钮查看可捕获节点。'));
+          return;
+        }
+        const matched=[];
+        for(const x of b.rows){
+          const freeHits=[],berryHits=[];
+          for(const c of cats){
+            if(c.done||!selected.has(c.key))continue;
+            if(x.free.includes(c.key))freeHits.push(c.label);
+            else if(useBerry&&x.berry.includes(c.key))berryHits.push(c.label);
+          }
+          if(t&&x.current){
+            const tCat=cats.find(c=>c.key===t.label);
+            if(!tCat||selected.has(tCat.key)){
+              const curTag='当前·'+t.name;
+              if(x.current===1&&!freeHits.includes(curTag))freeHits.push(curTag);
+              else if(x.current===2&&useBerry&&!berryHits.includes(curTag))berryHits.push(curTag);
+            }
+          }
+          if(freeHits.length||berryHits.length)matched.push({x,freeHits,berryHits});
+        }
+        for(const {x,freeHits,berryHits} of matched.slice(0,limit)){
+          const card=el('div','','of-node');
+          const left=el('div','','of-node-left');
+          left.append(el('b',remain(x.step)),el('small','k='+x.k+'　判定门槛 '+rate(x.min),'of-node-meta'));
+          const right=el('div','','of-node-right');
+          if(freeHits.length){
+            const row=el('div','','of-node-hit');
+            const tag=el('span','','of-need-tag');put(tag,'无需 ','@gold');
+            row.append(tag,el('strong',freeHits.join('、')));
+            right.append(row);
+          }
+          if(berryHits.length){
+            const row=el('div','','of-node-hit of-fruit');
+            const tag=el('span','','of-need-tag');put(tag,'需 ','@gold');
+            row.append(tag,el('strong',berryHits.join('、')));
+            right.append(row);
+          }
+          card.append(left,right);
           list.append(card);
         }
-        if(!shown.length)list.append(el('small','本段没有符合条件的节点。'));
-        if(shown.length>4){
-          const more=el('button',limit>=shown.length?'收起':'再看 '+Math.min(6,shown.length-limit)+' 个节点');
-          more.type='button';more.onclick=()=>{limit=limit>=shown.length?4:limit+6;draw()};list.append(more);
+        if(!matched.length)list.append(el('small','本段没有符合所选条件的节点。'));
+        if(matched.length>4){
+          const more=el('button',limit>=matched.length?'收起':'再看 '+Math.min(6,matched.length-limit)+' 个节点','of-seq-more');
+          more.type='button';more.onclick=()=>{limit=limit>=matched.length?4:limit+6;draw()};list.append(more);
         }
       }
-      const details=el('details');details.append(el('summary','捕获率与垫投说明'));
-      for(const c of b.choices)details.append(el('div',c.label+'　'+rate(c.rate)+(c.fruit>c.rate?' → 金莓 '+rate(c.fruit):' · 金莓无效')));
-      details.append(el('p','按存档起点列出接下来 32 个命中节点，必要时附上更远的首个目标节点。只计算触发首领捕获判定的投球，失败也推进，打输或满仓跳过不推进。游走神兽与团体战共用投球 k，遇见或逃跑本身不计。大师球必中，也占一投。其他静态首领也可能占用序号。垫投遇到提前捕获时请更换目标并重算。类别按基础率，当前目标另计已有保底。捕获判定通过仍需先打赢，最终以游戏结算为准。'));
+      const details=el('details');details.append(el('summary','捕获率说明'));
+      for(const c of b.choices){
+        const row=el('div');
+        if(c.fruit>c.rate)put(row,labelOf(c.label)+'　'+rate(c.rate)+' → ','@gold',' '+rate(c.fruit));
+        else put(row,labelOf(c.label)+'　'+rate(c.rate)+' · ','@gold',' 无效');
+        details.append(row);
+      }
+      details.append(el('p','超级团体战（普／异）与异色神兽同为 1% 门槛（无果）。只计算触发首领捕获判定的投球，失败也推进，打输或满仓跳过不推进。游走神兽与团体战共用投球 k，遇见或逃跑本身不计。大师球必中，也占一球。类别按基础率，当前目标另计已有保底。捕获判定通过仍需先打赢，最终以游戏结算为准。'));
       panel.append(details);draw();box.append(panel);
     }
     function render(r,fast){
@@ -385,7 +488,7 @@
               if(worker){
                 const timer=setTimeout(()=>fail('读取超时，请重新试算。'),30000);
                 release=()=>{clearTimeout(timer);worker.terminate();release=()=>{}};
-                worker.onerror=()=>fail('无法启动本地计算，请检查脚本管理器的 Worker 权限。');
+                worker.onerror=()=>fail('无法启动本地计算：电脑端请改用扩展 ZIP 版（脚本版会被站点安全策略拦截），iOS 请检查脚本管理器 Worker 权限。');
                 worker.onmessage=({data})=>{
                   if(id!==version)return;
                   if(data.error)return fail(data.error);
@@ -396,7 +499,7 @@
                 worker.postMessage({rules,raw:JSON.stringify(s),catchOnly:true});return;
               }
             }
-            const iframe=document.createElement('iframe'),ch=new MessageChannel(),timer=setTimeout(()=>fail('读取超时，请重新试算。'),30000);
+            const iframe=document.createElement('iframe'),ch=new MessageChannel(),timer=setTimeout(()=>fail(chrome.runtime.ios?'读取超时：电脑端请改用扩展 ZIP 版（脚本版在电脑端会被站点 CSP 拦截）。':'读取超时，请重新试算。'),30000);
             release=()=>{clearTimeout(timer);ch.port1.close();iframe.remove();release=()=>{}};
             if(chrome.runtime.ios)iframe.setAttribute('sandbox','allow-scripts');
             iframe.hidden=true;iframe.src=chrome.runtime.getURL('engine/offline.html');
@@ -408,8 +511,8 @@
               commit(data.result,rules);
             };
             iframe.onload=()=>{if(id===version)iframe.contentWindow.postMessage({type:'pcp-run-offline',rules,raw:JSON.stringify(s),catchOnly:true},'*',[ch.port2])};
-            iframe.onerror=()=>fail('未能加载捕获规则。');document.body.append(iframe);
-          }catch(e){fail(e.message)}
+            iframe.onerror=()=>fail(chrome.runtime.ios?'未能加载脚本沙箱：电脑端请改用扩展 ZIP 版。':'未能加载捕获规则。');document.body.append(iframe);
+          }catch(e){fail(chrome.runtime.ios&&/fetch/i.test(String(e?.message||''))?'本地规则读取被站点安全策略拦截：电脑端请安装扩展 ZIP 版，不要使用 iOS 脚本版。':e.message)}
         }
         refresh.onclick=load;close.onclick=hide;
         // Touch taps must survive game-level click suppression. Ignore the

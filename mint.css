@@ -484,6 +484,6 @@ img.mc-fruit{width:18px;height:18px;object-fit:contain;image-rendering:pixelated
 #pcp-panel :is(button,[role=button]){touch-action:manipulation;cursor:pointer}
 #pcp-panel :is(button,[role=button])>svg{pointer-events:none}
 #pcp-panel #pcp-catch-drawer button,#pcp-panel #off-catch{appearance:none;-webkit-appearance:none;position:relative;pointer-events:auto;min-height:35px}
-#pcp-panel #pcp-catch-drawer .of-seq-buttons button{background:var(--surface);border:1px solid var(--line);color:var(--text);border-radius:9px}
-#pcp-panel #pcp-catch-drawer .of-seq-buttons button[aria-pressed=true]{background:#88efdb;color:#0d3640;border-color:#9ff8e6}
+#pcp-panel #pcp-catch-drawer :is(.of-seq-buttons,.of-seq-toggles) button{background:var(--surface);border:1px solid var(--line);color:var(--text);border-radius:9px}
+#pcp-panel #pcp-catch-drawer :is(.of-seq-buttons,.of-seq-toggles) button[aria-pressed=true]{background:#88efdb;color:#0d3640;border-color:#9ff8e6}
 #pcp-panel #pcp-catch-drawer[hidden]{display:none!important}

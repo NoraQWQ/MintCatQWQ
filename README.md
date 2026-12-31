@@ -1,10 +1,10 @@
-# 薄荷猫QWQ (MintCatQWQ) v2.6.3
+# 薄荷猫QWQ (MintCatQWQ) v2.6.4
 
 PokeCatch Online 本地助手（Chrome / Edge 扩展 + iOS 用户脚本），作者 **NoraQWQ**。所有核心计算、语言包、精英战斗模拟与预览均在本机运行，不上传存档。
 
 ## 安装与回退
 
-1. 下载 [MintCatQWQ-v2.6.3.zip](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.6.3.zip) 并解压（也可以直接克隆本仓库根目录加载）。如已装旧版或同类插件，请先停用，避免多个面板同时运行。
+1. 下载 [MintCatQWQ-v2.6.4.zip](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.6.4.zip) 并解压（也可以直接克隆本仓库根目录加载）。如已装旧版或同类插件，请先停用，避免多个面板同时运行。
 2. 在 Chrome 打开 `chrome://extensions/`（或 Edge 打开 `edge://extensions/`），开启开发者模式，点击「加载已解压的扩展程序」，选择直接包含 `manifest.json` 的目录并保留该目录。
 3. 刷新游戏页，点击悬浮条上的薄荷猫图标打开面板。拖动标题栏可移动，拖动边缘可缩放。
 4. 回退时停用新版、启用旧版并刷新游戏页面。请保留网站数据，清除网站数据可能移除本地存档和标记。
@@ -13,7 +13,7 @@ PokeCatch Online 本地助手（Chrome / Edge 扩展 + iOS 用户脚本），作
 
 ## 捕获 k 值
 
-点训练家卡片上左侧「捕获 k 值」可展开表格，点同一按钮收起。每次触发首领投球判定时，成功或失败都推进一个 k。对战失败、只遇见游走神兽或满仓跳过不计。列表按捕获类别显示无需金莓、需要金莓及垫投数，未发生投球时不扣次数。卡片不要求刷新游戏，读取的是最近保存的进度。
+点训练家卡片上左侧「捕获 k 值」可展开面板，点同一按钮收起。每次触发首领投球判定时，成功或失败都推进一个 k。对战失败、只遇见游走神兽或满仓跳过不计。顶部两行按钮可按需开启「阿尔宙斯」「异色神兽」「每日团闪」「普通神兽」「游走神兽」与金莓开关（默认开启阿尔宙斯、异色神兽和吃金莓），每条节点直接显示还剩第几球抓到、下方小字 k 与判定门槛、右侧列出对应可捕获目标及需不需金莓图标。卡片不要求刷新游戏，读取的是最近保存的进度。
 
 捕获全部地区所有游走神兽后，自动隐藏游走专属节点和筛选按钮，按原投球序号继续向后查找。尚未解锁的地区仍计入全收集目标。
 
@@ -29,7 +29,7 @@ PokeCatch Online 本地助手（Chrome / Edge 扩展 + iOS 用户脚本），作
 
 ## iOS 用户脚本
 
-下载 [MintCatQWQ-v2.6.3.user.js](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.6.3.user.js)。
+下载 [MintCatQWQ-v2.6.4.user.js](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.6.4.user.js)。
 新版扩展的更新页可选下载 ZIP 或 iOS JS。将 .user.js 导入用户脚本管理器，允许访问游戏站点后刷新。请避免同时启用多个版本。
 
 脚本需要支持页面环境、文档启动时运行、DecompressionStream、Web Worker 和 WebAssembly。脚本随包带有本地资源，更新时从扩展更新页重新下载并替换。它不包含扩展的后台更新服务和文件夹覆盖功能。
@@ -170,7 +170,12 @@ PokeCatch Online 本地助手（Chrome / Edge 扩展 + iOS 用户脚本），作
 地下通道与预测参考所提供的“蛛-pokecatch助手缝合版”。旧版精英模拟参考 Ranni 模拟器（Shiao Quranni0225），当前版通过游戏引擎复测。作者和许可见 NOTICE.txt。
 
 
-## 本版更新 · v2.6.3
+## 本版更新 · v2.6.4
+
+- 捕获 k 值 · 优化成人能看得懂的界面：默认吃金莓并将金莓改为图标；目标改为两行可点选按钮（默认开启阿尔宙斯与异色神兽）；直接显示还剩第几球抓到、下方小字 k 与判定门槛、右侧显示对应可抓目标与需不需金莓。
+- 脚本版读取与提示 · 脚本版改为内存直读本地规则文件，电脑端误装 iOS 脚本版受站点 CSP 限制时给出明确指引。
+
+## v2.6.3
 
 - 离线预测提速 · 隔离模拟引擎新增纯运行时缓存与分片步进，对战塔与糖果工厂快速预测大幅提速，完整 8 小时模拟更快且与游戏结果逐帧一致。
 - 基拉祈许愿预测 · 培育屋「辅助精灵」将基拉祈置于首位，直接展示 0–Ⅵ 阶未来 10 次许愿结果（含异色蛋具体宝可梦与晶洞品级），奖池概率表收于下方可随时展开。

@@ -2,6 +2,12 @@
 // This adapter runs only inside the exported userscript.
 function iosRuntime(version,assets,frames,runner){
   const urls=new Map();
+  function readBytes(path){
+    if(!Object.hasOwn(assets,path))throw Error('缺少本地资源 '+path);
+    const body=atob(assets[path]),bytes=new Uint8Array(body.length);
+    for(let i=0;i<body.length;i++)bytes[i]=body.charCodeAt(i);
+    return bytes;
+  }
   function url(path){
     if(urls.has(path))return urls.get(path);
     let blob;
@@ -16,9 +22,7 @@ function iosRuntime(version,assets,frames,runner){
       }
       blob=new Blob([source],{type:'text/html;charset=UTF-8'});
     }else{
-      if(!Object.hasOwn(assets,path))throw Error('缺少本地资源 '+path);
-      const body=atob(assets[path]),bytes=new Uint8Array(body.length);
-      for(let i=0;i<body.length;i++)bytes[i]=body.charCodeAt(i);
+      const bytes=readBytes(path);
       const type=({png:'image/png',svg:'image/svg+xml',webp:'image/webp',js:'text/javascript'})[path.split('.').pop()]||'application/octet-stream';
       blob=new Blob([bytes],{type});
     }
@@ -26,7 +30,7 @@ function iosRuntime(version,assets,frames,runner){
     urls.set(path,link);
     return link;
   }
-  return {runtime:{ios:true,catchWorker(){if(!urls.has('catchWorker'))urls.set('catchWorker',URL.createObjectURL(new Blob([runner],{type:'text/javascript'})));return new Worker(urls.get('catchWorker'))},getURL:url,getManifest:()=>({version})}};
+  return {runtime:{ios:true,readBytes,catchWorker(){if(!urls.has('catchWorker'))urls.set('catchWorker',URL.createObjectURL(new Blob([runner],{type:'text/javascript'})));return new Worker(urls.get('catchWorker'))},getURL:url,getManifest:()=>({version})}};
 }
 
 // A verified ZIP is the only input. Do not embed extension update code or distribution settings.
