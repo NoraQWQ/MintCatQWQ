@@ -96,7 +96,25 @@ function createPCPGameRuntime() {
       const k = BUILTINS[i];
       if (real[k] !== undefined) g[k] = real[k];
     }
+    if (cfg.mutable) {
+      const BaseObject = real.Object;
+      const SandboxObject = function Object(v) { return BaseObject(v); };
+      SandboxObject.prototype = BaseObject.prototype;
+      for (const k of BaseObject.getOwnPropertyNames(BaseObject)) {
+        if (k === 'length' || k === 'name' || k === 'prototype') continue;
+        SandboxObject[k] = BaseObject[k];
+      }
+      SandboxObject.freeze = (x) => x;
+      SandboxObject.defineProperty = (target, key, desc) => {
+        if (desc && desc.writable === false && desc.configurable === false && !('value' in desc) && !('get' in desc) && !('set' in desc)) {
+          return target;
+        }
+        return BaseObject.defineProperty(target, key, desc);
+      };
+      g.Object = SandboxObject;
+    }
     const rng = { fn: null };
+    let stopClock = false;
     g.Math = Object.create(real.Math, {
       random: { value: function () { return rng.fn ? rng.fn() : real.Math.random(); } },
     });
@@ -121,7 +139,7 @@ function createPCPGameRuntime() {
       clearTimeout: noop, setInterval: noop, clearInterval: noop, requestAnimationFrame: noop, cancelAnimationFrame: noop,
       requestIdleCallback: noop, cancelIdleCallback: noop,
       queueMicrotask: (fn) => Promise.resolve().then(fn),
-      performance: { now: () => (real.performance ? real.performance.now() : Date.now()), mark: noop, measure: noop, getEntriesByType: () => [] },
+      performance: { now: () => (stopClock ? 1e18 : (real.performance ? real.performance.now() : Date.now())), mark: noop, measure: noop, getEntriesByType: () => [] },
       matchMedia: () => ({ matches: false, media: '', addEventListener: noop, removeEventListener: noop, addListener: noop, removeListener: noop }),
       addEventListener: noop, removeEventListener: noop, dispatchEvent: noop, postMessage: noop,
       fetch: () => new Promise(() => {}), XMLHttpRequest: ctor, WebSocket: ctor, EventSource: ctor, BroadcastChannel: ctor,
@@ -143,7 +161,7 @@ function createPCPGameRuntime() {
       Theme: { PREFS: ['dark', 'light', 'auto'], pref: 'dark', resolved: () => 'dark', set: noop },
     });
     g.window = g.self = g.top = g.parent = g.frames = g.globalThis = g;
-    return { g, store, state, stub, setRandom: (fn) => { rng.fn = fn || null; } };
+    return { g, store, state, stub, setRandom: (fn) => { rng.fn = fn || null; }, setBreak: (v) => { stopClock = !!v; } };
   }
 
   function runInEnv(env, code, slot, slotName) {

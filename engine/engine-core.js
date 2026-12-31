@@ -32,14 +32,14 @@
   function clone(v) {
     return typeof v === 'string' ? JSON.parse(v) : getRuntime().clone(v);
   }
-  function boot(src, langSrc, frozenAt) {
-    return getRuntime().bootGame(src, {
+  function boot(src, langSrc, frozenAt, extra) {
+    return getRuntime().bootGame(src, Object.assign({
       langSrc: langSrc || null,
       frozenAt: frozenAt,
       userAgent: 'PCCPlanEngine',
       requireStory: true,
       slotName: '__pccSlot',
-    });
+    }, extra || null));
   }
 
   function seedOf(ns) {

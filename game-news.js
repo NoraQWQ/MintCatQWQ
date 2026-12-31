@@ -1,5 +1,10 @@
 /* Newest first. Keep previous entries when adding a release. */
 globalThis.PCPGameNews=Object.freeze({
+  '2.6.3':[
+    ['离线预测提速','隔离模拟引擎新增纯运行时缓存与分片步进，对战塔与糖果工厂快速预测大幅提速，完整 8 小时离线模拟更快且与游戏逐帧结果保持一致。','explorer-kit'],
+    ['基拉祈许愿预测','培育屋「辅助精灵」将基拉祈移至首位，直接展示 0–Ⅵ 阶未来 10 次许愿结果（含异色蛋具体宝可梦与各阶晶洞），奖池概率表收于下方可随时展开。','mystery-egg'],
+    ['公告按系列合并','同一小版本系列（如 v2.6.0–v2.6.3）的优化与修复统一归入同一个展开栏下查看。','friend-ball']
+  ],
   '2.6.2':[
     ['修复杀软误报','清理离线模拟脚本 engine/sim.js 中已废弃的旧版源码字符串替换兼容代码，修复 Windows Defender 机器学习启发式误报（Trojan:Script/Wacatac.C!ml），离线预测与捕获 k 值功能保持不变。','friend-ball']
   ],
@@ -67,17 +72,38 @@ globalThis.PCPGameNews=Object.freeze({
   ]
 });
 globalThis.pcpRenderNews=function(host,icon){
+  const current=typeof chrome!=='undefined'&&chrome.runtime?.getManifest?chrome.runtime.getManifest().version:'';
+  const seriesOf=v=>{const m=/^(\d+\.\d+)/.exec(String(v||''));return m?m[1]:String(v||'')};
+  const currentSeries=seriesOf(current);
+  const grouped=new Map();
   for(const [version,entries] of Object.entries(globalThis.PCPGameNews)){
+    const key=seriesOf(version);
+    let list=grouped.get(key);
+    if(!list){list=[];grouped.set(key,list)}
+    list.push([version,entries]);
+  }
+  for(const [series,list] of grouped){
     const group=document.createElement('details'),title=document.createElement('summary');
-    group.open=version===chrome.runtime.getManifest().version;
-    title.textContent='v'+version+'　'+entries.map(x=>x[0]).slice(0,2).join(' · ')+(entries.length>2?' 等':'');
+    group.open=series===currentSeries;
+    const latestVer=list[0][0],latestEntries=list[0][1];
+    const total=list.reduce((n,[,e])=>n+e.length,0);
+    const label=list.length>1?'v'+series+'（至 '+latestVer+'）':'v'+latestVer;
+    title.textContent=label+'　'+latestEntries.map(x=>x[0]).slice(0,2).join(' · ')+(total>2?' 等':'');
     group.append(title);
-    for(const [heading,body,name] of entries){
-      const row=document.createElement('section'),b=document.createElement('strong'),p=document.createElement('p');
-      b.textContent=heading;p.textContent=body;
-      const img=icon?icon(name):document.createElement('img');
-      if(!icon){img.src=chrome.runtime.getURL('icons/'+name+'.png');img.alt=''}
-      row.append(img,b,p);group.append(row);
+    for(const [version,entries] of list){
+      if(list.length>1){
+        const sub=document.createElement('div');
+        sub.className='news-subver';
+        sub.textContent='v'+version;
+        group.append(sub);
+      }
+      for(const [heading,body,name] of entries){
+        const row=document.createElement('section'),b=document.createElement('strong'),p=document.createElement('p');
+        b.textContent=heading;p.textContent=body;
+        const img=icon?icon(name):document.createElement('img');
+        if(!icon){img.src=chrome.runtime.getURL('icons/'+name+'.png');img.alt=''}
+        row.append(img,b,p);group.append(row);
+      }
     }
     host.append(group);
   }

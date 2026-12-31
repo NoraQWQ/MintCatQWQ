@@ -31,11 +31,39 @@
       const available=G.wishGifts(rank),total=available.reduce((n,v)=>n+v.w,0);
       return Object.fromEntries(available.map(v=>[v.key,{n:v.n,p:v.w/total,t:v.t}]));
     });
+    const wishes=Math.max(0,Math.floor(+pen.prep?.wishes||0));
+    const wishLeft=typeof G.penWish==='function'?G.penWish():null;
+    const wishHasRoom=typeof G.hasRoom==='function'?!!G.hasRoom():true;
+    const wishPools=S.eggs.v.map((_,rank)=>{
+      const list=G.wishGifts(rank);
+      return {list,total:list.reduce((n,v)=>n+v.w,0)};
+    });
+    const eggPool=ns.Tower?.eggList?.()||[];
+    const zhName=id=>ns.I18N_DATA?.['zh-Hans']?.pokemon?.[id]?.[0]||G.DEX[id]?.name||('#'+id);
+    const wishRows=[];
+    if(typeof G.fixedRoll==='function'&&wishPools.every(p=>p.list.length&&p.total>0)){
+      for(let step=1;step<=10;step++){
+        const k=wishes+step;
+        const roll=G.fixedRoll('wish',k);
+        const eggId=eggPool.length?eggPool[Math.floor(G.fixedRoll('wish',k,1)*eggPool.length)]:null;
+        const picks=wishPools.map(({list,total})=>{
+          let acc=roll*total;
+          const hit=list.find(v=>(acc-=v.w)<0)||list[0];
+          return {
+            key:hit.key,
+            n:hit.n,
+            ...(hit.t!=null?{t:hit.t}:{}),
+            ...(hit.key==='egg'&&eggId!=null?{eggId,eggName:zhName(eggId)}:{})
+          };
+        });
+        wishRows.push({step,k,picks});
+      }
+    }
     const geodes=S.geode.v.map((_,i)=>[geodeOdds(S.geode,i,mega),geodeOdds(S.geode,i,mega,true)]);
     const xp=G.penGuests().map(({mon})=>({id:mon.id,name:G.DEX[mon.id]?.name||'#'+mon.id,shiny:!!mon.shiny,
       rate:(mon.shiny?cfg.SHINY_CANDY_MULT:1)*(1+G.supportXp(mon))}));
     const eggRank=ditto?.shiny?G.supportRank(ditto):null;
-    return {S,tiers,auto,eggRank,hasDitto:!!ditto,active,names,items,open,mega,gifts,geodes,xp,slots:G.penOpen('support'),
+    return {S,tiers,auto,eggRank,hasDitto:!!ditto,active,names,items,open,mega,gifts,wishes,wishLeft,wishHasRoom,wishRows,geodes,xp,slots:G.penOpen('support'),
       candyXP:S.candy.size.map(x=>ns.CONFIG.EXP_CANDIES['exp-candy-'+x].xp),xpMult:cfg.SHINY_CANDY_MULT,minutes:cfg.CANDY_MIN,geodeOpen:G.supportOpen('geode'),hold:cfg.SUPPORT_HOLD_MS/36e5};
   }
 
