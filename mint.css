@@ -120,7 +120,8 @@
 #pcp-panel .mint-spin{display:grid;grid-template-columns:1fr auto;background:var(--inset);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:8px 0}
 #pcp-panel .mint-spin span{color:var(--gold);font-weight:800}
 #pcp-panel .mint-spin small{color:var(--muted);grid-column:1/-1}
-#pcp-panel #pcp-news{max-height:90%;overflow:auto;background:var(--surface);color:var(--ink)}
+#pcp-panel #pcp-news{width:min(620px,calc(100vw - 28px));max-height:90%;overflow:auto;background:var(--surface);color:var(--ink)}
+#pcp-panel #pcp-news h2:focus{outline:none}
 #pcp-panel #pcp-el-tier{flex-wrap:wrap}
 #pcp-panel #pcp-el-tier button{min-width:35px;flex:1 0 auto}
 @media(max-width:560px){

@@ -1,10 +1,10 @@
-# 薄荷猫QWQ (MintCatQWQ) v2.6.4
+# 薄荷猫QWQ (MintCatQWQ) v2.6.5
 
-PokeCatch Online 本地助手（Chrome / Edge 扩展 + iOS 用户脚本），作者 **NoraQWQ**。所有核心计算、语言包、精英战斗模拟与预览均在本机运行，不上传存档。
+PokeCatch Online 本地助手（Chrome / Edge 扩展 + 电脑油猴 / iOS 用户脚本），作者 **NoraQWQ**。所有核心计算、语言包、精英战斗模拟与预览均在本机运行，不上传存档。
 
 ## 安装与回退
 
-1. 下载 [MintCatQWQ-v2.6.4.zip](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.6.4.zip) 并解压（也可以直接克隆本仓库根目录加载）。如已装旧版或同类插件，请先停用，避免多个面板同时运行。
+1. 下载 [MintCatQWQ-v2.6.5.zip](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.6.5.zip) 并解压（也可以直接克隆本仓库根目录加载）。如已装旧版或同类插件，请先停用，避免多个面板同时运行。
 2. 在 Chrome 打开 `chrome://extensions/`（或 Edge 打开 `edge://extensions/`），开启开发者模式，点击「加载已解压的扩展程序」，选择直接包含 `manifest.json` 的目录并保留该目录。
 3. 刷新游戏页，点击悬浮条上的薄荷猫图标打开面板。拖动标题栏可移动，拖动边缘可缩放。
 4. 回退时停用新版、启用旧版并刷新游戏页面。请保留网站数据，清除网站数据可能移除本地存档和标记。
@@ -27,12 +27,12 @@ PokeCatch Online 本地助手（Chrome / Edge 扩展 + iOS 用户脚本），作
 - 请在标题页等候，开始游戏或关闭卡片即停止。快速模式遇到首只捕获成功的传说或团体战目标即停。取消快速模式可试算完整 8 小时。
 - 刷新请求仅对当前标签、同一训练家的一次刷新有效。客户端规则通过摘要核对，在独立工作线程内运行。预测不会替你操作游戏。随机事件、服务器结算、进度未同步等都会令结果产生差异。
 
-## iOS 用户脚本
+## 油猴 / iOS 用户脚本
 
-下载 [MintCatQWQ-v2.6.4.user.js](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.6.4.user.js)。
-新版扩展的更新页可选下载 ZIP 或 iOS JS。将 .user.js 导入用户脚本管理器，允许访问游戏站点后刷新。请避免同时启用多个版本。
+下载 [MintCatQWQ-v2.6.5.user.js](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.6.5.user.js)。
+新版扩展的更新页可选下载 ZIP 或 JS 脚本。将 `.user.js` 导入电脑端 Tampermonkey / Violentmonkey 或 iOS 用户脚本管理器，允许访问游戏站点后刷新。请避免同时启用多个版本。
 
-脚本需要支持页面环境、文档启动时运行、DecompressionStream、Web Worker 和 WebAssembly。脚本随包带有本地资源，更新时从扩展更新页重新下载并替换。它不包含扩展的后台更新服务和文件夹覆盖功能。
+脚本版「捕获 k 值」采用纯 JS 直算，不依赖 Worker / iframe 沙箱，电脑端油猴与 iOS 脚本在严格 CSP 站点下均可秒开使用；其余离线模拟或重型计算仍推荐电脑端扩展 ZIP 版。脚本随包带有本地资源，更新时从扩展更新页或 GitHub Releases 重新下载并替换。它不包含扩展的后台更新服务和文件夹覆盖功能。
 
 ## 游戏城
 
@@ -170,7 +170,13 @@ PokeCatch Online 本地助手（Chrome / Edge 扩展 + iOS 用户脚本），作
 地下通道与预测参考所提供的“蛛-pokecatch助手缝合版”。旧版精英模拟参考 Ranni 模拟器（Shiao Quranni0225），当前版通过游戏引擎复测。作者和许可见 NOTICE.txt。
 
 
-## 本版更新 · v2.6.4
+## 本版更新 · v2.6.5
+
+- 精英模拟全面提速 · 新增纯运行时零分配缓存、轻量战斗快照与常驻多核 Worker 并行池，传说精英、精英联盟、世界首领、传说团体战、糖果工厂、宝可方块与对战塔（单层/全盒冲层）全模式计算大幅提速，结果与原引擎逐场完全一致。
+- 油猴脚本捕获 k 值 · 为 `.user.js` 脚本版新增纯 JS 捕获 k 值直算路径（不依赖 Worker / iframe 沙箱与 `blob:`），电脑端油猴（Tampermonkey / Violentmonkey）与 iOS 脚本均不受站点 CSP 拦截即可秒开查看捕获 k 值，与游戏序列 100% 一致。
+- 公告弹窗体验优化 · 公告弹窗加宽并默认显示在最上方，点击弹窗外空白区域可直接关闭。
+
+## v2.6.4
 
 - 捕获 k 值 · 优化成人能看得懂的界面：默认吃金莓并将金莓改为图标；目标改为两行可点选按钮（默认开启阿尔宙斯与异色神兽）；直接显示还剩第几球抓到、下方小字 k 与判定门槛、右侧显示对应可抓目标与需不需金莓。
 - 脚本版读取与提示 · 脚本版改为内存直读本地规则文件，电脑端误装 iOS 脚本版受站点 CSP 限制时给出明确指引。

@@ -4,7 +4,7 @@ process.chdir(path.join(__dirname,'..'));
 const dir='engine/', read=f=>fs.readFileSync(dir+f+'.js','utf8');
 const wrapper=read('off-worker').split('// PACKED RUNNER')[0];
 const runner=[`if(!self.crypto.randomUUID)self.crypto.randomUUID=()=>{const a=self.crypto.getRandomValues(new Uint8Array(16));a[6]=64|a[6]&15;a[8]=128|a[8]&63;return Array.from(a,(x,i)=>([4,6,8,10].includes(i)?'-':'')+x.toString(16).padStart(2,'0')).join('')};`,read('game-runtime'),read('engine-core'),read('sim'),read('native-elite'),`
-self.onmessage=async({data:{rules,raw,fast,elite,catchOnly}})=>{
+self.onmessage=async({data:{id,rules,raw,fast,elite,catchOnly,eliteAction,job,startIdx,endIdx,slices}})=>{
  try{
  if(catchOnly){
    const {ns,env}=PCCEngine.boot(rules.src,rules.lang,Date.now());
@@ -12,12 +12,24 @@ self.onmessage=async({data:{rules,raw,fast,elite,catchOnly}})=>{
    env.store.set(ns.CONFIG.SAVE_KEY,raw);ns.Game.load();
    if(!s.trainer?.id||String(ns.Game.S.trainer?.id)!==String(s.trainer.id))throw Error('训练家信息未能核对。');
    const result=PCPOffline.bossForecast(ns,s,true);
-   postMessage({result});return;
+   postMessage({id,result});return;
  }
- if(elite){postMessage({result:PCPNativeElite.run(PCCEngine,rules,raw,elite,progress=>postMessage({progress}))});return}
- const result=await PCPOffline.simulate(PCCEngine,rules,raw,fast,v=>postMessage({pct:Math.floor(v*100)}),()=>false);
- postMessage({result});
- }catch(e){postMessage({error:String(e?.message||e||'规则暂不兼容').slice(0,200)})}
+ if(eliteAction==='prepare'){
+   const prepared=PCPNativeElite.prepare(PCCEngine,rules,raw,elite,progress=>postMessage({id,progress}));
+   postMessage({id,prepared});return;
+ }
+ if(eliteAction==='slice'){
+   const slice=PCPNativeElite.evalSlice(PCCEngine,rules,raw,elite,job,startIdx,endIdx,delta=>postMessage({id,delta}));
+   postMessage({id,slice});return;
+ }
+ if(eliteAction==='finish'){
+   const result=PCPNativeElite.finish(PCCEngine,rules,raw,elite,job,slices);
+   postMessage({id,result});return;
+ }
+ if(elite){postMessage({id,result:PCPNativeElite.run(PCCEngine,rules,raw,elite,progress=>postMessage({id,progress}))});return}
+ const result=await PCPOffline.simulate(PCCEngine,rules,raw,fast,v=>postMessage({id,pct:Math.floor(v*100)}),()=>false);
+ postMessage({id,result});
+ }catch(e){postMessage({id,error:String(e?.message||e||'规则暂不兼容').slice(0,200)})}
 };`].join('\n;\n');
 fs.writeFileSync(dir+'off-worker.js',wrapper+'// PACKED RUNNER\nconst offlineRunner='+JSON.stringify(runner)+';\n');
 const manifest=JSON.parse(fs.readFileSync('manifest.json','utf8'));

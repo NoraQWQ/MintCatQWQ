@@ -63,9 +63,9 @@
     const dialog=document.createElement('dialog');
     dialog.id='pcp-news';dialog.setAttribute('aria-labelledby','pcp-news-title');
     dialog.innerHTML='<div class="news-top"><span>薄荷猫QWQ</span><b></b><button type="button" aria-label="关闭更新公告">×</button></div>'+
-      '<h2 id="pcp-news-title">更新公告</h2>'+
+      '<h2 id="pcp-news-title" tabindex="-1">更新公告</h2>'+
       '<div id="pcp-news-history"></div><small>点版本号可展开或收起各版公告。</small>'+
-      '<button type="button" class="news-ok" autofocus>我知道了</button>';
+      '<button type="button" class="news-ok">我知道了</button>';
     dialog.querySelector('b').textContent='v'+version;
     globalThis.pcpRenderNews(dialog.querySelector('#pcp-news-history'),itemImage);
     panel.append(dialog);
@@ -75,10 +75,18 @@
       try{localStorage.setItem(key,'1')}catch{}
     }
     dialog.querySelectorAll('button').forEach(btn=>btn.onclick=()=>{remember();dialog.close()});
+    dialog.addEventListener('click',e=>{
+      if(e.target!==dialog)return;
+      const r=dialog.getBoundingClientRect();
+      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom){remember();dialog.close()}
+    });
     dialog.addEventListener('cancel',remember);
     dialog.addEventListener('keydown',e=>e.stopPropagation());
     function open(){
       if(!dialog.open)dialog.showModal();
+      dialog.scrollTop=0;
+      dialog.querySelector('#pcp-news-title')?.focus({preventScroll:true});
+      requestAnimationFrame(()=>{dialog.scrollTop=0});
     }
     link.onclick=open;
     return ()=>{

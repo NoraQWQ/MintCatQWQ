@@ -120,6 +120,175 @@
     ready=task;
     return task;
   }
+  // Pure-JS CSP-safe boss catch forecast for userscript environments (desktop Tampermonkey & iOS)
+  // where page HTTP CSP can forbid blob: workers/iframes and unsafe-eval.
+  function bossForecastDirect(rules,save){
+    const src=String(rules?.src||'');
+    if(!src.includes('bosscatch'))return {fallback:true};
+    const seedMatch=/\[(\d+),(\d+),(\d+),(\d+)\];\s*function\s+[\w$]+\([\w$]+\)\{let\s+[\w$]+=1779033703\^/.exec(src);
+    if(!seedMatch)return {fallback:true};
+    const seed=[+seedMatch[1],+seedMatch[2],+seedMatch[3],+seedMatch[4]];
+    const startK=Number(save.bossN??0);
+    if(!Number.isSafeInteger(startK)||startK<0||startK>Number.MAX_SAFE_INTEGER-20000){
+      return {error:'无法读取首领投球计数，已暂停节点预测。'};
+    }
+    const prefix=`${save.trainer?.since??''}:${save.trainer?.id??''}|bosscatch|`;
+    const s0=1779033703^((seed[0]<<16)|seed[1]);
+    const s1=3144134277^((seed[2]<<16)|seed[3]);
+    function rollBoss(k,i){
+      const text=prefix+k+'|'+i;
+      let m=s0,L=s1;
+      for(let v=0;v<text.length;v++){
+        const ch=text.charCodeAt(v);
+        m=Math.imul(m^ch,2654435761);
+        L=Math.imul(L^ch,1597334677);
+      }
+      m=Math.imul(m^(m>>>16),2246822507)^Math.imul(L^(L>>>13),3266489909);
+      L=Math.imul(L^(L>>>16),2246822507)^Math.imul(m^(m>>>13),3266489909);
+      return (4294967296*(2097151&L)+(m>>>0))/9007199254740992;
+    }
+
+    const goldMult=1.5,raidRate=0.01,raidPityMax=150,chromaRate=0.01,worldBossRate=0.01;
+    const legRate=3/255,capMax=0.6,roamRate=0.04;
+    const legPity={FROM:250,STEP:0.001},megaPity={FROM:250,STEP:0.001};
+    const pityGain=(tries,pity)=>(pity?Math.max(0,tries-pity.FROM+1)*pity.STEP:0);
+    const roamGroups=[
+      {ids:[243,244,245],unlock:'Maître Johto'},
+      {ids:[380,381],unlock:'Maître Hoenn'},
+      {ids:[481],unlock:'Maître Sinnoh'},
+      {ids:[641,642],unlock:'Maître Unys'},
+    ];
+    const megaBossIds=new Set([71501,71502,73801,73811,73821,73831,73841,77191]);
+    const specialNames={
+      48701:'骑拉帝纳 (起源形态)',49201:'谢米 (天空形态)',
+      64101:'龙卷云 (灵兽形态)',64201:'雷电云 (灵兽形态)',64501:'土地云 (灵兽形态)',
+      64601:'暗黑酋雷姆',64602:'焰白酋雷姆',64801:'美洛耶塔 (舞步形态)',
+      64901:'盖诺赛克特 (水流卡带)',64902:'盖诺赛克特 (闪电卡带)',64903:'盖诺赛克特 (火焰卡带)',64904:'盖诺赛克特 (冰冻卡带)',
+      72001:'解放胡帕',
+      71501:'超级超梦X',71502:'超级超梦Y',73801:'超级拉帝亚斯',73811:'超级拉帝欧斯',
+      73821:'原始盖欧卡',73831:'原始固拉多',73841:'超级烈空坐',77191:'超级蒂安希',
+    };
+    const legendZoneIds=new Set([144,145,146,150,151,249,250,251,377,378,379,382,383,384,385,386,480,482,483,484,485,486,487,48701,488,491,492,49201,494,638,639,640,64101,64201,643,644,645,64501,646,64601,64602,647,648,64801,649,64901,64902,64903,64904,716,717,718,719,720,72001,721]);
+
+    const langSrc=String(rules?.lang||'');
+    const pokeStart=langSrc.indexOf('pokemon:{');
+    const pokeSlice=pokeStart>=0?langSrc.slice(pokeStart,langSrc.indexOf('}},',pokeStart)+2):'';
+    function zhName(id,fallback){
+      const n=Number(id);
+      if(specialNames[n])return specialNames[n];
+      const live=globalThis.I18N_DATA?.['zh-Hans']?.pokemon?.[n]?.[0];
+      if(live)return live;
+      if(pokeSlice&&Number.isInteger(n)&&n>0){
+        const m=new RegExp('[,{]'+n+':\\["([^"]+)"').exec(pokeSlice);
+        if(m)return m[1];
+      }
+      return fallback;
+    }
+
+    const choices=[];
+    const addChoice=(label,rate,canFruit)=>{if(Number.isFinite(rate)&&rate>0)choices.push({label,rate,fruit:canFruit?rate*goldMult:rate})};
+    addChoice('阿尔宙斯',worldBossRate,false);
+    addChoice('异色神兽',chromaRate,false);
+    addChoice('超级团体战（普／异）',chromaRate,false);
+    addChoice('每日异色',raidRate,true);
+    addChoice('普通神兽',legRate,true);
+
+    const roamIds=roamGroups.flatMap(g=>g.ids);
+    const caughtRoamers=new Set(Array.isArray(save.roam?.caught)?save.roam.caught.map(String):[]);
+    const roamComplete=roamIds.length>0&&roamIds.every(id=>caughtRoamers.has(String(id)));
+    if(!roamComplete)addChoice('游走神兽',roamRate,true);
+
+    const zone=save.adv?.zone;
+    const ev=save.adv?.event;
+    const raid=ev?.raid?ev:null;
+    const foeId=zone?.foe??zone?.id;
+    const masterBalls=src.includes('delete E.items["master-ball"]')?0:Number(save.items?.['master-ball']||0);
+    let target=null;
+    if(!roamComplete&&save.adv?.battle?.roam){
+      const hasMaster=masterBalls>0;
+      target={label:'游走神兽',rate:hasMaster?1:roamRate,fruit:!hasMaster,master:hasMaster};
+    }else if(raid){
+      const pityCount=raid.date==='fete15'?Number(save.fete15?.pity?.[raid.reg]||0):(save.raids?.pity?.[raid.reg]?.date===raid.date?Number(save.raids.pity[raid.reg].n||0):0);
+      target={label:'每日异色',rate:raidRate,fruit:true,guaranteed:Math.max(1,raidPityMax-pityCount)};
+    }else if(zone&&!zone.riddle&&(!zone.elite||zone.chroma||zone.mcap)){
+      if(Number(zone.id)===493){
+        target={label:'阿尔宙斯',rate:worldBossRate};
+      }else if(zone.mcap||megaBossIds.has(Number(foeId))||megaBossIds.has(Number(zone.id))){
+        const isChroma=!!zone.chroma;
+        const tries=+(save.elite?.[zone.id]?.[isChroma?'cx':'mc']?.tries||0);
+        target={
+          label:isChroma?'超级异色':'超级普通',
+          rate:Math.min(1,chromaRate+pityGain(tries,megaPity)),
+          base:chromaRate,
+          tries,
+          pity:megaPity,
+        };
+      }else if(zone.chroma){
+        target={label:'异色神兽',rate:chromaRate};
+      }else if(legendZoneIds.has(Number(zone.id))){
+        const tries=+(save.legTries?.[foeId]||0);
+        const base=save.adv.battle?.zone&&save.adv.battle.rate!=null?save.adv.battle.rate/255:legRate;
+        target={
+          label:'普通神兽',
+          rate:Math.min(capMax,base+pityGain(tries,legPity)),
+          fruit:true,
+          tries,
+          base,
+          pity:legPity,
+        };
+      }
+    }
+    if(target){
+      const targetId=save.adv?.battle?.roam?save.adv.battle.enemies?.[0]?.id:(raid?.id||foeId);
+      target.name=zhName(targetId,target.label);
+    }
+
+    const rows=[],hits={};
+    let rareCount=0;
+    for(let step=1;step<=20000;step++){
+      const k=startK+step;
+      let roll=0;
+      for(let i=0;i<4;i++)roll=Math.max(roll,rollBoss(k,i));
+      const passes=rate=>roll<Math.pow(rate,0.25);
+      const free=[],berry=[];
+      for(const ch of choices){
+        if(passes(ch.rate))free.push(ch.label);
+        else if(passes(ch.fruit))berry.push(ch.label);
+      }
+      const current=target&&(target.guaranteed===1||passes(target.rate)?1:(target.fruit&&passes(target.rate*goldMult)?2:0));
+      if(target){
+        let rateAtStep=target.pity?Math.min(target.fruit?capMax:1,target.base+pityGain(target.tries+step-1,target.pity)):target.rate;
+        if(step===1)rateAtStep=target.rate;
+        if(!hits.free&&(step>=target.guaranteed||passes(rateAtStep)))hits.free=step;
+        if(!hits.gold&&(step>=target.guaranteed||passes(rateAtStep*(target.fruit?goldMult:1))))hits.gold=step;
+        if(!hits.swap&&current)hits.swap={step,berry:current===2};
+      }
+      const isRare=free.includes('阿尔宙斯');
+      if((free.length||berry.length||current)&&(rows.length<32||(isRare&&rareCount<12)||(!rows.some(r=>r.current)&&current))){
+        if(isRare)rareCount++;
+        rows.push({step,k,free,berry,current,min:Math.pow(roll,4)});
+      }
+      if(rows.length>=32&&rareCount>=12&&(!target||(hits.free&&hits.swap)))break;
+    }
+
+    const badges=Array.isArray(save.adv?.badges)?save.adv.badges:[];
+    const roamers=[];
+    for(const g of roamGroups){
+      if(!badges.includes(g.unlock))continue;
+      for(const id of g.ids){
+        if(!caughtRoamers.has(String(id))){
+          const nm=zhName(id,'');
+          if(nm)roamers.push(nm);
+        }
+      }
+    }
+    const capBuff=save.buffs?.capture;
+    return {
+      start:startK,rows,choices,target,hits,gold:goldMult,roamers,roamComplete,
+      master:roamComplete?0:masterBalls,
+      active:capBuff?.key==='golden-razz-berry'&&capBuff.until>save.lastTick?capBuff.until:0,
+    };
+  }
   if(!standalone)globalThis.PCPRules=Object.freeze({check:preload,label:ruleLabel});
   const html='<div class="pcp-body pcp-growth" id="pcp-offline" hidden><div class="pg-scroll"><div class="of-card">'+
     '<div class="of-title"><small>本机模拟　/　8 小时</small><b>离线预测</b><span id="of-tick"></span></div>'+
@@ -480,6 +649,14 @@
             const rules=await preload();
             if(id!==version)return;
             if(!rules.live)return fail('未能核对游戏版本，请联网后刷新 k 值。');
+            if(chrome.runtime.ios){
+              const direct=bossForecastDirect(rules,s);
+              if(direct&&!direct.fallback){
+                if(source!==signature(readSave()))return void load();
+                commit(direct,rules);
+                return;
+              }
+            }
             if(chrome.runtime.ios&&chrome.runtime.catchWorker){
               // Safari can refuse a nested Worker from a sandboxed blob iframe.
               // Use the identical bundled runner, with no access to the game DOM.

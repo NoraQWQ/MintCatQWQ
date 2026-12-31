@@ -750,38 +750,65 @@
       } catch {}
       return boxApi.collect(save);
     }
-    let abortNative=null;
-    function runGame(save,options,prepared,rules,history){
-      return new Promise((resolve,reject)=>{
+    let abortNative=null,poolFrame=null,poolPort=null,poolReady=null,poolSeq=0;
+    function closePool(){
+      try{poolPort?.postMessage({type:'dispose'})}catch{}
+      try{poolPort?.close()}catch{}
+      try{poolFrame?.remove()}catch{}
+      poolFrame=poolPort=poolReady=null;
+    }
+    function ensurePool(){
+      if(poolReady&&poolFrame?.isConnected)return poolReady;
+      closePool();
+      poolReady=new Promise((resolve,reject)=>{
         const frame=document.createElement('iframe'),ch=new MessageChannel();
-        let timer;
-        function end(err,data){
-          clearTimeout(timer);
-          abortNative=null;
-          frame.onload=frame.onerror=null;ch.port1.close();frame.remove();
-          if(err)reject(new Error(err));else resolve(data);
-        }
-        const timed=()=>{clearTimeout(timer);timer=setTimeout(()=>end('引擎长时间未响应，已停止模拟。'),120000)};
-        abortNative=()=>end('已停止模拟。');
+        const bootTimer=setTimeout(()=>{closePool();reject(new Error('未能打开隔离模拟器。'))},15000);
+        poolFrame=frame;poolPort=ch.port1;
         if(chrome.runtime.ios)frame.setAttribute('sandbox','allow-scripts');
         frame.hidden=true;frame.src=chrome.runtime.getURL('engine/offline.html');
-        ch.port1.onmessage=({data})=>{
-          timed();
-          if(data.error)return end(data.error);
-          if(data.result)return end(null,data.result);
-          if(data.progress){
-            const {tier,i,n,part,total}=data.progress;
-            status('游戏规则 '+rules.build+' · '+(total>1?part+'/'+total+' · ':'')+tier+' · '+(i?'复测 '+i+'/'+n:'筛选阵容…'));
-          }
-        };
         frame.onload=()=>{
+          clearTimeout(bootTimer);
           try{
-            const elite={options,history,keys:prepared.local.map(x=>x.key)};
-            frame.contentWindow.postMessage({type:'pcp-run-offline',rules,raw:JSON.stringify(save),elite},'*',[ch.port2]);
-          }catch(e){end(e.message)}
+            frame.contentWindow.postMessage({type:'pcp-elite-pool',singleWorker:!!chrome.runtime.ios},'*',[ch.port2]);
+            resolve(ch.port1);
+          }catch(e){closePool();reject(e)}
         };
-        frame.onerror=()=>end('未能打开隔离模拟器。');
-        timed();document.body.append(frame);
+        frame.onerror=()=>{clearTimeout(bootTimer);closePool();reject(new Error('未能打开隔离模拟器。'))};
+        document.body.append(frame);
+      });
+      return poolReady;
+    }
+    function runGame(save,options,prepared,rules,history){
+      return new Promise((resolve,reject)=>{
+        const reqId='el-'+(++poolSeq);
+        let timer,done=false;
+        function end(err,data,dropPool=false){
+          if(done)return;
+          done=true;
+          clearTimeout(timer);
+          if(poolPort)poolPort.onmessage=null;
+          abortNative=null;
+          if(dropPool)closePool();
+          if(err)reject(new Error(err));else resolve(data);
+        }
+        const timed=()=>{clearTimeout(timer);timer=setTimeout(()=>end('引擎长时间未响应，已停止模拟。',null,true),120000)};
+        abortNative=()=>end('已停止模拟。',null,true);
+        timed();
+        ensurePool().then(port=>{
+          if(done)return;
+          port.onmessage=({data})=>{
+            if(!data||data.reqId!==reqId)return;
+            timed();
+            if(data.error)return end(data.error,null,false);
+            if(data.result)return end(null,data.result,false);
+            if(data.progress){
+              const {tier,i,n,part,total}=data.progress;
+              status('游戏规则 '+rules.build+' · '+(total>1?part+'/'+total+' · ':'')+tier+' · '+(i?'复测 '+i+'/'+n:'筛选阵容…'));
+            }
+          };
+          const elite={options,history,keys:prepared.local.map(x=>x.key)};
+          port.postMessage({reqId,rules,raw:JSON.stringify(save),elite});
+        }).catch(e=>end(e?.message||'未能打开隔离模拟器。',null,true));
       });
     }
     function showPlan(data,prepared,options){
@@ -827,6 +854,7 @@
       ++generation;
       busy = false;
       abortNative?.();
+      closePool();
       forgetResult();
       if (clear) {
         box = null;
@@ -854,7 +882,7 @@
       const switched = owner !== who;
       prefs(who);
       forgetResult();
-      if (action === 'reload') catalog = null;
+      if (action === 'reload') { catalog = null; closePool(); }
       sync();
       try {
         status(!catalog ? '正在载入本地引擎并读取仓库…' : '正在读取本地仓库…');

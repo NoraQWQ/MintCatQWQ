@@ -45,7 +45,7 @@ body.pcp-light #pcp-panel .pcp-resize{background:#25496c10}
 #pcp-panel .pcp-title b{font-size:16px;letter-spacing:.4px;text-shadow:none;line-height:1.25;color:white}
 #pcp-panel .pcp-ver{color:#ffe085}
 #pcp-panel .pcp-head .pcp-ver{padding:0 2px;min-height:20px;min-width:0;border:0;background:none;box-shadow:none;cursor:pointer;font:700 11px/1.25 system-ui,sans-serif;letter-spacing:0;text-decoration:underline dotted;text-underline-offset:3px}
-#pcp-panel #pcp-news{position:fixed;inset:0;margin:auto;width:min(365px,calc(100vw - 28px));height:fit-content;max-height:calc(100dvh - 28px);overflow:auto;overscroll-behavior:contain;box-sizing:border-box;background:linear-gradient(150deg,var(--tint),var(--surface) 42%);border:1px solid var(--line);color:var(--ink);border-radius:22px;padding:18px;box-shadow:0 20px 70px #020c2066;text-align:left;white-space:normal;font:inherit;line-height:1.55}
+#pcp-panel #pcp-news{position:fixed;inset:0;margin:auto;width:min(620px,calc(100vw - 28px));height:fit-content;max-height:calc(100dvh - 28px);overflow:auto;overscroll-behavior:contain;box-sizing:border-box;background:linear-gradient(150deg,var(--tint),var(--surface) 42%);border:1px solid var(--line);color:var(--ink);border-radius:22px;padding:18px;box-shadow:0 20px 70px #020c2066;text-align:left;white-space:normal;font:inherit;line-height:1.55}
 #pcp-panel #pcp-news:not([open]){display:none}
 #pcp-news::backdrop{background:#061327ab;backdrop-filter:blur(4px)}
 #pcp-news .news-top{display:flex;align-items:center;gap:8px;color:var(--accent);font-size:12px;font-weight:750}

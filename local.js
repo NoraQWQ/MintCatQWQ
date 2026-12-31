@@ -19,7 +19,7 @@
   globalThis.PCPLocal=Object.freeze({
     language,
     rules(){
-  if(!data)data=Promise.all([unpack('app'),language()]).then(([src,lang])=>({src,lang,build:'本地 2.6.4'})).catch(e=>{data=null;throw e});
+  if(!data)data=Promise.all([unpack('app'),language()]).then(([src,lang])=>({src,lang,build:'本地 2.6.5'})).catch(e=>{data=null;throw e});
       return data;
     }
   });
