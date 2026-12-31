@@ -190,7 +190,7 @@
       }else if(!a.blocked)lead.append(el('span','模拟 '+duration(a.at??r.elapsed)+(tower?'':' · 投球 '+a.balls+' 次')));
       box.append(lead);
     }
-    function showBoss(box,b){
+    function showBoss(box,b,view={}){
       if(!b)return;
       if(b.error){box.append(el('p',b.error,'of-advice'));return}
       const panel=el('section','','of-seq'),t=b.target,h=b.hits;
@@ -221,13 +221,16 @@
       if(!b.roamComplete)filters.push(['游走神兽',r=>r.free.includes('游走神兽')||r.berry.includes('游走神兽')]);
       filters.push(['需金莓',r=>r.berry.length||r.current===2]);
       if(t)filters.push(['当前目标',r=>r.current]);
-      let selected=0,limit=4;
+      let selected=Math.max(0,filters.findIndex(([name])=>name===view.label)),limit=view.limit||4;
+      const controls=filters.map(([label],i)=>{
+        const btn=el('button',label);btn.type='button';
+        btn.addEventListener('click',()=>{selected=i;view.label=label;limit=4;draw()});buttons.append(btn);
+        return btn;
+      });
       function draw(){
-        buttons.replaceChildren();list.replaceChildren();
-        filters.forEach(([label],i)=>{
-          const btn=el('button',label);btn.type='button';btn.setAttribute('aria-pressed',String(i===selected));
-          btn.onclick=()=>{selected=i;limit=4;draw()};buttons.append(btn);
-        });
+        view.limit=limit;
+        controls.forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===selected)));
+        list.replaceChildren();
         const shown=b.rows.filter(filters[selected][1]);
         for(const x of shown.slice(0,limit)){
           const card=el('div','','of-node'),free=x.free.slice(),berry=x.berry.slice();
@@ -344,24 +347,55 @@
         const bar=el('div','','of-seq-buttons'),note=el('small'),result=el('div'),refresh=el('button','刷新 k 值'),close=el('button','收起');
         refresh.type=close.type='button';bar.append(refresh,close);drawer.append(bar,note,result);
         note.setAttribute('role','status');
-        let version=0,monitor,release=()=>{},source='';
+        let version=0,monitor,release=()=>{},source='',owner='',drawn='',view={};
+        function commit(data,rules){
+          const next=JSON.stringify(data);
+          if(drawn!==next){
+            const top=drawer.scrollTop,open=!!result.querySelector('details[open]');
+            const fragment=document.createDocumentFragment();
+            showBoss(fragment,data,view);
+            const details=fragment.querySelector('details');if(details)details.open=open;
+            result.replaceChildren(fragment);drawer.scrollTop=top;drawn=next;
+          }
+          note.textContent='游戏规则 '+rules.build+' · 投球后自动刷新';
+        }
         const signature=s=>JSON.stringify([identity(s),s?.bossN,s?.roam?.caught,s?.items?.['master-ball'],s?.adv?.zone,s?.adv?.event?.id,
           s?.adv?.battle?.roam,s?.adv?.battle?.enemies?.[0]?.id,s?.legTries,s?.raids?.pity,s?.buffs?.capture,s?.elite?.[s?.adv?.zone?.id]?.mc?.tries,s?.elite?.[s?.adv?.zone?.id]?.cx?.tries]);
         function hide(){
-          ++version;release();clearInterval(monitor);result.replaceChildren();drawer.hidden=true;
+          ++version;release();clearInterval(monitor);drawn='';result.replaceChildren();drawer.hidden=true;
           catchButton.setAttribute('aria-expanded','false');catchButton.setAttribute('aria-pressed','false');
         }
         async function load(){
           release();const id=++version;
           const fail=err=>{if(id!==version)return;release();note.textContent=err};
           drawer.hidden=false;catchButton.setAttribute('aria-expanded','true');catchButton.setAttribute('aria-pressed','true');
-          result.replaceChildren();note.textContent='核对捕获规则…';
           const s=readSave();source=signature(s);
+          if(identity(s)!==owner){owner=identity(s);view={};drawn='';result.replaceChildren()}
+          if(!drawn)note.textContent='核对捕获规则…';
           if(!identity(s))return fail('未读到存档，请进入游戏后刷新。');
           try{
             const rules=await preload();
             if(id!==version)return;
             if(!rules.live)return fail('未能核对游戏版本，请联网后刷新 k 值。');
+            if(chrome.runtime.ios&&chrome.runtime.catchWorker){
+              // Safari can refuse a nested Worker from a sandboxed blob iframe.
+              // Use the identical bundled runner, with no access to the game DOM.
+              let worker;
+              try{worker=chrome.runtime.catchWorker()}catch{}
+              if(worker){
+                const timer=setTimeout(()=>fail('读取超时，请重新试算。'),30000);
+                release=()=>{clearTimeout(timer);worker.terminate();release=()=>{}};
+                worker.onerror=()=>fail('无法启动本地计算，请检查脚本管理器的 Worker 权限。');
+                worker.onmessage=({data})=>{
+                  if(id!==version)return;
+                  if(data.error)return fail(data.error);
+                  release();
+                  if(source!==signature(readSave()))return void load();
+                  commit(data.result,rules);
+                };
+                worker.postMessage({rules,raw:JSON.stringify(s),catchOnly:true});return;
+              }
+            }
             const iframe=document.createElement('iframe'),ch=new MessageChannel(),timer=setTimeout(()=>fail('读取超时，请重新试算。'),30000);
             release=()=>{clearTimeout(timer);ch.port1.close();iframe.remove();release=()=>{}};
             if(chrome.runtime.ios)iframe.setAttribute('sandbox','allow-scripts');
@@ -371,14 +405,35 @@
               if(data.error)return fail(data.error);
               release();
               if(source!==signature(readSave()))return void load();
-              note.textContent='游戏规则 '+rules.build+' · 投球后自动刷新';
-              showBoss(result,data.result);
+              commit(data.result,rules);
             };
             iframe.onload=()=>{if(id===version)iframe.contentWindow.postMessage({type:'pcp-run-offline',rules,raw:JSON.stringify(s),catchOnly:true},'*',[ch.port2])};
             iframe.onerror=()=>fail('未能加载捕获规则。');document.body.append(iframe);
           }catch(e){fail(e.message)}
         }
         refresh.onclick=load;close.onclick=hide;
+        // Touch taps must survive game-level click suppression. Ignore the
+        // synthesized click following a handled tap, but keep keyboard access.
+        let tap=null,lastTap=-Infinity;
+        const touchRoot=catchButton.closest('#pcp-panel');
+        const touchStart=e=>{
+          const b=e.target.closest?.('#pcp-catch-drawer button,#off-catch'),t=e.touches[0];
+          tap=b&&e.touches.length===1?[b,t.clientX,t.clientY]:null;
+        };
+        touchRoot.addEventListener('touchstart',touchStart,{passive:true,capture:true});
+        touchRoot.addEventListener('touchcancel',()=>tap=null,{passive:true});
+        touchRoot.addEventListener('touchend',e=>{
+          const prev=tap;tap=null;
+          if(!prev||e.touches.length||!prev[0].isConnected)return;
+          const t=e.changedTouches[0];
+          if(!t||Math.hypot(t.clientX-prev[1],t.clientY-prev[2])>9)return;
+          if(e.cancelable)e.preventDefault();lastTap=performance.now();prev[0].click();
+        },{passive:false,capture:true});
+        touchRoot.addEventListener('click',e=>{
+          if(e.isTrusted&&e.detail&&performance.now()-lastTap<400&&e.target.closest?.('#pcp-catch-drawer button,#off-catch')){
+            e.preventDefault();e.stopImmediatePropagation();
+          }
+        },true);
         catchButton.onclick=()=>{
           if(!drawer.hidden)return hide();
           void load();

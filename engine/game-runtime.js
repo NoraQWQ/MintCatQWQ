@@ -164,7 +164,7 @@ function createPCPGameRuntime() {
         static now() { return instant; }
       };
     }
-    const slot = { ns: null };
+    const slot = cfg.slot || { ns: null };
     const slotName = cfg.slotName || '__pccSlot';
     let code = String(src || '');
     let hooked = 0;

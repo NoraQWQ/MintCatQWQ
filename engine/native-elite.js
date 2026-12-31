@@ -302,7 +302,7 @@
     const map=new Map(input.keys.map((k,i)=>[k,{index:i,id:index.get(k)?.id}]));
     const pool=input.keys.map(k=>index.get(k)).filter(m=>m&&G.DEX[m.id]&&!m.lent);
     if(['tower','bloc','candy'].includes(opts.mode))return {build:rules.build,plans:[special(ns,s,opts,pool,map,progress)]};
-    const tiersToRun=opts.all?(opts.drive?[6,0]:[6,0,1,2,3,4,5]).filter(t=>t!==6||opts.chroma):[opts.tier||0];
+    const tiersToRun=[opts.tier||0];
     const prior=new Set(),plans=[];
     for(const tier of tiersToRun){
       const t=target(ns,opts,tier),old=t.zone?previous(s,t.id,input.history):{};

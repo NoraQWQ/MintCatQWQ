@@ -1,10 +1,10 @@
-# 薄荷猫QWQ (MintCatQWQ) v2.5.1
+# 薄荷猫QWQ (MintCatQWQ) v2.6.0
 
 PokeCatch Online 本地助手（Chrome / Edge 扩展 + iOS 用户脚本），作者 **NoraQWQ**。所有核心计算、语言包、精英战斗模拟与预览均在本机运行，不上传存档。
 
 ## 安装与回退
 
-1. 下载 [MintCatQWQ-v2.5.1.zip](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.5.1.zip) 并解压（也可以直接克隆本仓库根目录加载）。如已装旧版或同类插件，请先停用，避免多个面板同时运行。
+1. 下载 [MintCatQWQ-v2.6.0.zip](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.6.0.zip) 并解压（也可以直接克隆本仓库根目录加载）。如已装旧版或同类插件，请先停用，避免多个面板同时运行。
 2. 在 Chrome 打开 `chrome://extensions/`（或 Edge 打开 `edge://extensions/`），开启开发者模式，点击「加载已解压的扩展程序」，选择直接包含 `manifest.json` 的目录并保留该目录。
 3. 刷新游戏页，点击悬浮条上的薄荷猫图标打开面板。拖动标题栏可移动，拖动边缘可缩放。
 4. 回退时停用新版、启用旧版并刷新游戏页面。请保留网站数据，清除网站数据可能移除本地存档和标记。
@@ -29,7 +29,7 @@ PokeCatch Online 本地助手（Chrome / Edge 扩展 + iOS 用户脚本），作
 
 ## iOS 用户脚本
 
-下载 [MintCatQWQ-v2.5.1.user.js](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.5.1.user.js)。
+下载 [MintCatQWQ-v2.6.0.user.js](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.6.0.user.js)。
 新版扩展的更新页可选下载 ZIP 或 iOS JS。将 .user.js 导入用户脚本管理器，允许访问游戏站点后刷新。请避免同时启用多个版本。
 
 脚本需要支持页面环境、文档启动时运行、DecompressionStream、Web Worker 和 WebAssembly。脚本随包带有本地资源，更新时从扩展更新页重新下载并替换。它不包含扩展的后台更新服务和文件夹覆盖功能。
@@ -170,7 +170,14 @@ PokeCatch Online 本地助手（Chrome / Edge 扩展 + iOS 用户脚本），作
 地下通道与预测参考所提供的“蛛-pokecatch助手缝合版”。旧版精英模拟参考 Ranni 模拟器（Shiao Quranni0225），当前版通过游戏引擎复测。作者和许可见 NOTICE.txt。
 
 
-## 本版更新
+## 本版更新 · v2.6.0
+
+- 地下通道 · 高战按定价选队，优先至尊、传说。低战按积分选队，至尊、传说、神奇糖果分值可调。支持保存方案和候选验证，最优只针对已验证的候选。
+- 捕获与界面 · 修复 iOS 捕获 k 值操作，刷新时保留旧结果和筛选。辅助精灵表格可横向滑动。
+- 培育屋与性格 · 刺刺耳皮丘跟随百变怪档位显示判闪率。忽略成品仅隐藏正面加成超过 10% 的宝可梦。
+- 精英与对战塔 · 只模拟当前难度。对战塔沿用游戏楼层队伍，包含 201 层起逐步增加的异色对手。
+
+## v2.5.1
 
 - 已抓齐游走神兽的训练家只看仍可使用的命中节点，垫投次数仍按完整序列计算。
 

@@ -20,10 +20,6 @@
           <button type="button" data-speed="0" aria-pressed="true">稳定</button>
           <button type="button" data-speed="1" aria-pressed="false">速杀</button>
         </div>
-        <div class="mint-grid" id="pcp-el-scope" aria-label="模拟范围">
-          <button type="button" data-all="0" aria-pressed="true">当前难度</button>
-          <button type="button" data-all="1" aria-pressed="false">全档规划</button>
-        </div>
         <div id="pcp-el-hint" class="el-note"></div>
         <div class="el-row el-filters">
           <label><input id="pcp-el-mining" type="checkbox">纳入挖矿中</label>
@@ -58,7 +54,7 @@
     const climb = () => mode() === 'tower' && value('sub') === 'climb';
 
     let catalog, box, busy = false, assembling = false, pointer = 19000, generation = 0, owner = '', tier = 0;
-    let allTiers=false,speedFarm=false,dailyTicket=0;
+    let speedFarm=false,dailyTicket=0;
     let excluded = new Set(), limit = 60, copyText = '';
     const ownerOf = save => save ? JSON.stringify([save.trainer?.id, save.trainer?.since]) : '';
     function status(message, bad = false) {
@@ -124,7 +120,6 @@
       }).join('');
     }
     function fields(keep = false) {
-      $('scope').hidden=!['legend_elite','mega_raid'].includes(mode());
       $('style').hidden=!['league_elite','legend_elite','world_boss','mega_raid'].includes(mode());
       const prev = key => keep ? value(key) : '';
       const list = catalog || {};
@@ -214,20 +209,13 @@
       for(const el of $('style').children)el.setAttribute('aria-pressed',String(el===b));
       changed();
     };
-    $('scope').onclick=e=>{
-      const b=e.target.closest('[data-all]');
-      if(!b||busy)return;
-      allTiers=b.dataset.all==='1';
-      for(const el of $('scope').children)el.setAttribute('aria-pressed',String(el===b));
-      changed();
-    };
     function target() {
       const base = {mode:mode(),speedFarm, runs:Number(value('runs'))};
       switch (base.mode) {
         case 'legend_elite': case 'mega_raid':
           {
             const chosen=fights().find(x=>x.key===value('boss'));
-            return chosen&&{...base,boss:chosen.key,tier,all:allTiers,chroma:!!chosen.chroma,drive:!!chosen.drive};
+            return chosen&&{...base,boss:chosen.key,tier,chroma:!!chosen.chroma,drive:!!chosen.drive};
           }
         case 'league_elite':
           return value('region') && {...base, region:value('region'), tier};

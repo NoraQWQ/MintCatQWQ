@@ -135,7 +135,9 @@ function pair(e){
         const until=null,verify=m.verify==='sample'?'sample':'off';
         // Display length does not change the roster, today's quota or a completed plan.
         const scanTrips=Number.isInteger(m.scanTrips)&&m.scanTrips>=5&&m.scanTrips<=50?m.scanTrips:10;
-        const scope={scanDepth,scanTrips,quality,type,until,verify,stamp:JSON.stringify([quality,type,scanDepth,until,verify])};
+        const mode=m.strategy==='points'?'points':'price',mu=mode==='price'&&m.mu===true;
+        const weights=[2000,100,100].map((x,k)=>Number.isInteger(m.weights?.[k])?Math.max(0,Math.min(99999,m.weights[k])):x);
+        const scope={scanDepth,scanTrips,quality,type,until,verify,mode,mu,weights,stamp:JSON.stringify([quality,type,scanDepth,until,verify,mode,mu,weights])};
         scope.goal=m.goal==='supreme'?'supreme':quality===-1&&!type?'balanced':'pick';scope.stamp+=scope.goal;
         if(op==='daily'&&ugOpen()){
           void startSearch(op,{...scope,tomorrow:m.tomorrow===true});
@@ -344,7 +346,7 @@ window.addEventListener('message',pair);
   function stopSearch(job){
     job.stop=true;
     job.release?.();
-    if(job.verifying)port?.postMessage({cancelProof:true});
+    if(job.verifying||job.front)port?.postMessage({cancelProof:true});
     if(job.preview){
       ugResults.daily=job.preview;
       ugCompleted={scope:job.scope,elapsedMs:(job.paused||Date.now())-job.startedAt};
@@ -373,9 +375,9 @@ window.addEventListener('message',pair);
     if(!port)return Promise.resolve({ok:false});
     return new Promise(resolve=>{
       const id=++ugSbSeq;
-      const t=type==='proof'&&data.problem.unlimited?null:setTimeout(()=>{ugSbPending.delete(id);resolve({ok:false})},ms);
+      const t=type==='front'||type==='proof'&&data.problem.unlimited?null:setTimeout(()=>{ugSbPending.delete(id);resolve({ok:false})},ms);
       ugSbPending.set(id,m=>{clearTimeout(t);resolve(m)});
-      port.postMessage({sim:id,boot:type==='pc-ch:s',proof:type==='proof',data});
+      port.postMessage({sim:id,front:type==='front',boot:type==='pc-ch:s',proof:type==='proof',data});
     });
   }
   function simulationSave(job){
@@ -389,7 +391,8 @@ window.addEventListener('message',pair);
   async function ugPrepareSandbox(job) {
     try {
       const saveJson=job.saveJson||simulationSave(job);
-      const res = await ugSbCall('pc-ch:s', { saveJson }, 90000);
+      const res = await ugSbCall('pc-ch:s', { saveJson,tests:job.tests||[] }, 90000);
+      job.level=res?.level||0;
       job.useSandbox = !!res?.ok;
       job.workers = job.useSandbox ? Math.max(1, Number(res?.workers) || 1) : 0;
       job.sbErrors = 0;
@@ -1327,6 +1330,7 @@ window.addEventListener('message',pair);
   function dayScore(a,goal,other=0){
     const sweets=dayCandy(a);
     const tiers=[a[4],a[3],a[2],a[1],a[0],sweets+other,sweets];
+    if(goal?.weights){const [u,l,c]=goal.weights;return [a[4]*u+a[3]*l+a[9]*c,a[4],a[3],a[9],...tiers]}
     if(goal?.score)return [...goal.score(a),...tiers];
     if(goal==='balanced')return [a[0]+a[1]+a[2]+a[3]+a[4]+sweets,...tiers];
     return tiers;
@@ -1355,7 +1359,8 @@ window.addEventListener('message',pair);
   }
   const scheduleScore=(x,goal)=>x.score||rewardScore(x,goal);
   function routeCmp(a,b,goal){
-    const gain=dayCmp(scheduleScore(a,goal),scheduleScore(b,goal));
+    const adjust=x=>{const s=scheduleScore(x,goal);return goal?.mu?[s[0],s[1]-(x.durationTotal??x.steps?.reduce((s,r)=>s+r.duration,0)??0)/36000000,...s.slice(2)]:s};
+    const gain=dayCmp(adjust(a),adjust(b));
     if(gain)return gain;
     // When the day's yield is equal, prefer reliable, productive runs.
     return b.sure-a.sure||b.legendMin-a.legendMin||
@@ -1370,6 +1375,8 @@ window.addEventListener('message',pair);
     return b.pairs-a.pairs||(Math.abs(a.productive-b.productive)>1e-7?b.productive-a.productive:routeCmp(a,b,'supreme'));
   }
   let priorSchedules=null;
+  // Keep cross-dispatch results separate from per-plan proof inputs.
+  let reuse={key:'',samples:new Map()};
   function canShorten(base,next,goal){
     return next.steps.length===base.steps.length&&next.finish<=base.finish&&
       next.sure>=base.sure&&next.legendMin>=base.legendMin&&next.useful+1e-7>=base.useful&&
@@ -1798,7 +1805,7 @@ window.addEventListener('message',pair);
             if(ref&&end>ctx.reference.finish)continue;
             const loot=dayAdd(node.loot,row.loot),sure=node.sure+row.sure;
             const other=node.other+row.other,score=dayScore(loot,goal,other);
-            const candidate={parent:node,row,bay:b.bay,end,known,pick,idle,other,productive:node.productive+row.productive,useful:node.useful+row.useful,mask:node.mask|team.mask,time:at,finish:Math.max(node.finish,end),
+            const candidate={parent:node,durationTotal:(node.durationTotal||0)+row.duration,row,bay:b.bay,end,known,pick,idle,other,productive:node.productive+row.productive,useful:node.useful+row.useful,mask:node.mask|team.mask,time:at,finish:Math.max(node.finish,end),
               pairs:node.pairs+Number(row.sure>=2),shards:node.shards+row.shards,
               score,sure,legendMin:node.legendMin+row.legendMin,missed:node.missed+row.missed,loot,power:node.power+row.power,uncertain:node.uncertain+Number(!known)};
             if(last){
@@ -2011,7 +2018,8 @@ window.addEventListener('message',pair);
     // A gem's attribute depends on the cumulative opening index, not the trip.
     // Only materialize prefixes up to the sum of each trip's individual maxima.
     let preference=null;
-    if(goal==='balanced')preference={balanced:true};
+    if(goal?.weights||goal?.mu)preference={weights:goal.weights,mu:goal.mu};
+    else if(goal==='balanced')preference={balanced:true};
     else if(goal?.score){
       const ceilings=trips.map(()=>Array(5).fill(0));
       for(const a of actions)for(let t=0;t<5;t++)ceilings[a.trip][t]=Math.max(ceilings[a.trip][t],a.loot[t]);
@@ -2253,7 +2261,8 @@ window.addEventListener('message',pair);
     const current=()=>st.reset?nextDay(ugState()):ugState();
     const {scanDepth}=job.scope;
     const until=job.scope.until,timed=until!=null;
-    const goal=timed?'supreme':job.scope.goal==='pick'?gemGoal(job.scope,gemForecast(st)):job.scope.goal;
+    const goal=timed?'supreme':job.scope.goal==='pick'?gemGoal(job.scope,gemForecast(st)):
+      job.scope.goal!=='supreme'?job.scope.goal:job.scope.mode==='points'?{weights:job.scope.weights}:job.scope.mu?{mu:true}:'supreme';
     const sig=dayKey(st,job.scope);
     const dispatch=verifying?expeditionKey(st.U):dayKey(st,job.scope,true);
     job.valid=verifying?()=>expeditionKey(NS.Game.S.under)===dispatch
@@ -2283,16 +2292,81 @@ window.addEventListener('message',pair);
     // Changing only the cutoff must not discard an earlier feasible plan.
     // Keep this data in the game tab only, scoped to the exact roster and day.
     const lootPool=ugLootPool();
-    const sharedKey=JSON.stringify([dayKey(st,{stamp:scanDepth,goal:'supreme'}),pool.map(p=>[p.mon.uid,p.mon.id,p.mon.shiny,p.mon.rank,p.mon.ban,p.mon.taste,p.stats]),st.slots.map(s=>s.mons?.map(m=>m.uid)),NS.Game.S.adv?.badges,NS.Game.S.adv?.unlocked,lootPool.plates,lootPool.items.map(x=>[x.kind,x.id,x.of,x.w,x.g])]);
+    const sky=NS.DAYTIME?.phase?.()?.key||null;
+    const sharedKey=JSON.stringify([sky,job.scope.mode,dayKey(st,{stamp:scanDepth,goal:'supreme'}),pool.map(p=>[p.mon.uid,p.mon.id,p.mon.shiny,p.mon.rank,p.mon.ban,p.mon.taste,p.stats]),st.slots.map(s=>s.mons?.map(m=>m.uid)),NS.Game.S.adv?.badges,NS.Game.S.adv?.unlocked,lootPool.plates,lootPool.items.map(x=>[x.kind,x.id,x.of,x.w,x.g])]);
     if(priorSchedules?.key!==sharedKey)priorSchedules={key:sharedKey,plans:[],samples:new Map()};
     const history=priorSchedules;
     const ranked=trips.slice(0,count).map(t=>t.byStart.map(x=>({...x,score:startScore(x,goal)}))
       .sort((a,b)=>dayCmp(a.score,b.score)||(a.supremeFloors.at(-1)||0)-(b.supremeFloors.at(-1)||0)||b.start-a.start));
     const byUid=new Map(pool.map((p,i)=>[p.mon.uid,{p,bit:1n<<BigInt(i)}]));
-    const deep=goal==='supreme'?ranked.map((list,i)=>({
+    const deep=job.scope.goal==='supreme'?ranked.map((list,i)=>({
       i,keys:tunnelsFor(i),rows:new Map(),starts:list.filter(x=>x.supremeFloors.some(f=>f>=DEEP_SUPREME))
     })).filter(t=>t.starts.length):[];
     if(deep.length)job.deep={base,sent:st.sent,byUid,routes:new Map()};
+    let anchor=clock(),best=null,timeSaved=0;
+    const quickReport=()=>best?.steps.length?report(best,anchor,null,null,0,true):null;
+    // Freeze the same combat inputs across pauses. A dispatch removes a few
+    // teams, but does not invalidate unrelated replays for the same run/sky.
+    const rated=pool.slice().sort((a,b)=>b.power-a.power);
+    const ps=rated.slice(0,36);
+    const blocked=ps.map(p=>ps.map(q=>p===q||!ugCanGo([p,q])));
+    job.tests=[];
+    const draw=ps.map((_,i)=>i);
+    for(let j=draw.length-1;j>0;j--){const k=Math.floor(Math.random()*(j+1));[draw[j],draw[k]]=[draw[k],draw[j]]}
+    for(let j=0;j<draw.length&&job.tests.length<4;j++){
+      const ids=[draw[j]];
+      for(const k of draw)if(ids.every(x=>!blocked[x][k])){ids.push(k);if(ids.length===3)break}
+      if(ids.length===3)job.tests.push({uids:ids.map(k=>ps[k].mon.uid),start:st.starts[j%st.starts.length],themeKey:all[j%all.length],seed:base+j,sky});
+    }
+    if(count&&job.scope.goal==='supreme'&&job.tests.length>=3){
+      job.stage='对照原生战斗，校验逐层记录';
+      job.saveJson??=simulationSave(job);
+      await ugPrepareSandbox(job);
+      if(job.stop)throw Error('stopped');
+      if(!job.useSandbox)throw Error('sandbox');
+      const party=ps.map(p=>({uid:p.mon.uid,power:p.power,fit:p.fit}));
+      const identity=JSON.stringify([trainerKey(),st.day,initialMega,initialDex,NS.Game.S.adv?.badges,NS.Game.S.adv?.unlocked,NS.Game.S.adv?.chapter,NS.Game.S.link,lootPool,job.level]);
+      if(reuse.key!==identity)reuse={key:identity,samples:new Map()};
+      const traits=new Map(ps.map(({mon:m,stats})=>[m.uid,[m.id,m.shiny,m.rank,m.level,m.xp,m.taste,m.ban,m.sb,m.ivs,m.lent,stats]]));
+      const signature=a=>JSON.stringify(a.uids.map(k=>traits.get(k)));
+      const cache=new Map();
+      for(const [k,{a,sig,r}] of reuse.samples)if(a.seed>=base&&a.seed<base+count&&a.sky===sky&&signature(a)===sig)cache.set(k,r);
+      const input={party,banned:blocked,trips:trips.map(t=>t.byStart),themes:all,shown:free.map(b=>b.next),base,sky,
+        weights:job.scope.weights,mu:!!goal?.mu,mode:job.scope.mode,verify:verifying,cache,fullDepth:scanDepth>=st.C.FLOORS,uncertain:free.length!==initial.length};
+      job.front=true;job.stage=goal?.weights?'按积分分配队伍':'拟合楼层，比较稀缺队员与起点';
+      let response;
+      try{response=await ugSbCall('front',{input})}finally{job.front=false}
+      if(job.stop)throw Error('stopped');
+      if(moved())throw Error('stale');
+      if(response?.ok&&response.plan?.path?.length===count){
+        const {plan,hits,played}=response,table=trips.map(()=>[]),index=table.map(()=>new Map());
+        job.sims=played;job.hits=hits;job.total=job.done=played+hits;
+        job.stats={mode:job.scope.mode,level:job.level,played,hits,teams:plan.teams,weights:job.scope.weights,mu:job.scope.mu};
+        for(const {a,r} of plan.rows){
+          const {uids,themeKey:t,start,seed}=a,i=seed-base,ids=uids.map(u=>byUid.get(u));
+          if(!(i>=0&&i<count)||ids.some(x=>!x)||!ugCanGo(ids.map(x=>x.p)))throw Error('stale');
+          const key=JSON.stringify([uids,start]);
+          let row=index[i].get(key);
+          if(!row){
+            const team={mons:ids.map(x=>x.p.mon),power:ids.reduce((v,x)=>v+x.p.power,0),mask:ids.reduce((v,x)=>v|x.bit,0n)};
+            row={team,start,samples:new Map()};index[i].set(key,row);table[i].push(row);
+          }
+          row.samples.set(t,r);
+          history.samples.set(actionKey(uids,t,start,seed),r);
+          reuse.samples.set(JSON.stringify([uids,t,start,seed,a.sky]),{a,sig:signature(a),r});
+          if(reuse.samples.size>3000)reuse.samples.delete(reuse.samples.keys().next().value);
+        }
+        job.stage='按矿道联合概率核对排程';anchor=clock();
+        if(!verifying&&!input.uncertain&&count<=free.length){
+          const path=plan.path.map((a,i)=>({bay:free.find(b=>b.next===a.themeKey)?.bay,entry:index[i].get(JSON.stringify([a.uids,a.start]))}));
+          if(path.every(x=>x.entry&&x.bay!=null))best=await dayRoute({...ctx,path},path.map(x=>[x.entry]),anchor,job);
+        }
+        if(!best||best.steps.length<count)best=await dayRoute(ctx,table,anchor,job);
+        if(!best.steps.length)best=null;
+        job.report=quickReport;job.ready=verifying&&!!best;
+      }
+    }
+    if(!best){
     // Retain the original lineup allocation as an independent fallback.
     const closeness=i=>ranked[i][0].supremeFloors.at(-1)||Infinity;
     const order=ranked.map((_,i)=>i).sort((a,b)=>dayCmp(ranked[a][0].score,ranked[b][0].score)||closeness(a)-closeness(b));
@@ -2373,8 +2447,7 @@ window.addEventListener('message',pair);
       job.stage='复核起点与归来时间';job.total=job.done+queue.length+1;
       await replay();
     }
-    let anchor=clock(),best=await dayRoute(ctx,table,anchor,job);
-    const quickReport=()=>best.steps.length?report(best,anchor,null,null,0,true):null;
+    anchor=clock();best=await dayRoute(ctx,table,anchor,job);
     job.report=quickReport;
     job.ready=job.scope.verify==='sample'&&!!best.steps.length;
     // A high-scoring prefix can use the last preselected team of a later
@@ -2452,7 +2525,7 @@ window.addEventListener('message',pair);
         best=await dayRoute({...ctx,seeds:[plan]},options,anchor,job);
       }
     }
-    let timeSaved=0;
+    timeSaved=0;
     // Reserve all teams in the draft. Assign spare members once, prioritizing
     // trips with a Supreme drop. Any choice in a branch then leaves every later
     // branch legal, even before the next refresh from the game.
@@ -2866,6 +2939,7 @@ window.addEventListener('message',pair);
         history.plans=[plan,...history.plans].slice(0,6);
       }
     }
+    }
     let proof,benchmark;
     if(job.scope.verify==='sample'&&count){
       const started=ugPerfNow();
@@ -2900,10 +2974,10 @@ window.addEventListener('message',pair);
         const {states,cuts,hits,ms,lower,upper,first:index,exact,baseline,packStates}=result;
         const failed=Array.from(history.samples.values()).filter(r=>r?.invalid).length;
         const delta=index>=0?BigInt(result.bound[index])-BigInt(result.value[index]):0n;
-        const unit=BigInt(result.unit);
+        const unit=BigInt(result.unit)*(goal?.mu&&index===1?36000000n:1n);
         const gap=Number((delta*1000n+unit-1n)/unit)/1000;
         const proof={manual:!!result.manual,states,cuts,hits,ms:ms+previousMs,lower,upper,first:index,exact,baseline,packStates,failed,gap,
-          sims:job.sims,cache:job.hits,actions:problem.actions.length,preference:problem.preference?(problem.preference.balanced?1:2):0,
+          sims:job.sims,cache:job.hits,actions:problem.actions.length,preference:goal?.weights?3:goal?.mu?4:problem.preference?(problem.preference.balanced?1:2):0,
           trips:count,elapsed:Math.round(ugPerfNow()-started),
           totalMs:Math.max(0,Date.now()-job.startedAt)};
         const benchmark={problem,stats:proof,value:result.value,bound:result.bound,unit:result.unit,steps:result.steps};
@@ -3074,7 +3148,7 @@ window.addEventListener('message',pair);
       timed&&n<st.left?'剩余 '+st.left+' 趟，按晶洞收益安排 '+n+' 趟按时收回。可放宽时间或增加可用队员。':
       n<st.left?(best.cut?'按预计耗时，部分派遣赶不上游戏日重置。':'按当前队员、矿道和预计收益，未排满全部次数。'):'';
     const skipped=free.filter(b=>!best.steps.some(s=>s.bay===b.bay)).map(b=>(b.bay+1)+" 号栏·"+labelTheme(b.next));
-    return {sig,checks,skipped,baseline,projected:!!st.reset,day:st.day,goal:timed?'supreme':job.scope.goal,quality:timed?4:job.scope.quality,type:timed?'':job.scope.type,desired:goal?.score?goal.score(best.loot)[0]:null,pool:pool.length,events,loot:best.loot,other:best.other,knownLoot,reason,anchor,deadline,until,late,n,
+    return {sig,checks,skipped,baseline,engine:job.stats,projected:!!st.reset,day:st.day,goal:timed?'supreme':job.scope.goal,quality:timed?4:job.scope.quality,type:timed?'':job.scope.type,desired:goal?.score?goal.score(best.loot)[0]:null,pool:pool.length,events,loot:best.loot,other:best.other,knownLoot,reason,anchor,deadline,until,late,n,
       ...shardValue(best.loot,best.shards,prices),productive:best.productive,proof,benchmark,
       scanDepth,deepChecks,possibleSup:ranked.reduce((n,opts)=>n+Math.max(...opts.map(x=>x.supreme)),0),timeSaved,samples:job.done,known:best.steps.filter(s=>s.known).length,mega:initialMega,cloud:initialCloud};
   }

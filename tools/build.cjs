@@ -45,7 +45,7 @@ const js=pcpMakeIOS(files.map(name=>({name,data:fs.readFileSync(name)})),version
 new vm.Script(js);
 new vm.Script(runner);
 fs.writeFileSync(path.join(out,base+'.user.js'),js);
-execFileSync('python3',['-c',[
+execFileSync(process.env.PYTHON||'python3',['-c',[
   'from zipfile import ZipFile,ZipInfo,ZIP_DEFLATED',
   'from pathlib import Path',
   'import sys,json',

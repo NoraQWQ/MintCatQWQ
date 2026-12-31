@@ -2,17 +2,21 @@
 // Every dispatch consumes its reserved members for the rest of this game day.
 function createMineSolver(){
   'use strict';
-  const zeros=()=>Array(15).fill(0n);
+  const zeros=()=>Array(16).fill(0n);
   const cmp=(a,b)=>{for(let i=0;i<a.length;i++)if(a[i]!==b[i])return a[i]>b[i]?1:-1;return 0};
   const add=(a,b)=>a.map((v,i)=>v+b[i]);
-  const bit=t=>1n<<BigInt(t);
+  // Compress only members occurring in candidate actions. Masks may be
+  // shared, so a union never mutates either input (including bit 31).
+  const overlaps=(a,b)=>{for(let i=0;i<a.length;i++)if(a[i]&b[i])return true;return false};
+  function union(a,b){const x=new Int32Array(a);for(let i=0;i<x.length;i++)x[i]|=b[i];return x}
+  function intersection(a,b){const x=new Int32Array(a);for(let i=0;i<x.length;i++)x[i]&=b[i];return x}
   const valid=n=>Number.isSafeInteger(n)&&n>=0;
   function evaluate(a){
     const [common,uncommon,rare,legend,top,...sweets]=a.loot;
     const candy=sweets.reduce((x,y)=>x+y,0);
     const geo=top+legend+rare+uncommon+common;
     return [top,legend,rare,uncommon,common,candy+a.other,candy,+!!geo,+!!(geo+candy+a.other),1,
-      top,legend,0,-a.ms,-a.power].map(BigInt);
+      top,legend,0,-a.ms,-a.power,a.loot[9]].map(BigInt);
   }
   // With >= 2 themes per bay a fresh draw can always avoid both the field
   // and queue. Distinct occupied slots then exclude mutually exclusive
@@ -95,12 +99,19 @@ function createMineSolver(){
       return {i,busy:!!b.busy,ready:b.ready,order:-1};
     });
     if(new Set(input.bays.map(b=>b.field)).size!==bays.length)throw Error('unresolved collision');
+    const index=new Map(),intern=new Map();
+    for(const a of input.actions)for(const member of a.roster)if(!index.has(member))index.set(member,index.size);
+    const blank=()=>new Int32Array(Math.ceil(index.size/32));
+    const maskOf=list=>{
+      const m=blank();for(const member of list){const i=index.get(member);m[i>>5]|=1<<(i&31)}
+      const k=m.join(',');if(!intern.has(k))intern.set(k,m);return intern.get(k);
+    };
     const actions=input.actions.map((a,id)=>{
       if(!valid(a.trip)||a.trip>=input.trips.length||!all.includes(a.t)||a.roster.length!==3||
         new Set(a.roster).size!==3||!a.roster.every(x=>valid(x)&&x<input.size)||!valid(a.start)||!a.start||
         !valid(a.ms)||!a.ms||!valid(a.depth)||a.depth<a.start||!valid(a.power)||!valid(a.other)||
         a.loot.length!==10||!a.loot.every(valid))throw Error('invalid action');
-      return {...a,id,score:evaluate(a),mask:a.roster.reduce((v,x)=>v|bit(x),0n)};
+      return {...a,id,score:evaluate(a),mask:maskOf(a.roster)};
     });
     const trips=input.trips.map((groups,i)=>{
       const byTheme=all.map(()=>[]),ceiling=zeros();
@@ -125,7 +136,7 @@ function createMineSolver(){
     const one=unit**BigInt(2*trips.length+bays.length+1);
     const f=input.bays.map(x=>x.field),q=input.bays.map(x=>x.busy?x.next:-1);
     const worlds=all.length>=2*f.length?tunnelOdds(all,f,q,one):[{p:one,f,q}];
-    const initial={bays,worlds,used:0n,at:0,finish:0,score:zeros(),steps:[]};
+    const initial={bays,worlds,used:blank(),at:0,finish:0,score:zeros(),steps:[]};
     return {all,trips,actions,one,initial,limit:input.limit??Infinity,reset:input.reset};
   }
   function merge(worlds){
@@ -179,12 +190,12 @@ function createMineSolver(){
     }
   }
   function choice(model,node,slot,row,group){
-    let mask=0n,ms=0,score=zeros(),minS=null,minL=null;
+    let mask=new Int32Array(node.used.length),ms=0,score=zeros(),minS=null,minL=null;
     const ids=[];
     for(const t of slot.ts){
       const a=row[t];
-      if(!a||a.mask&node.used||slot.at+a.ms>model.limit)return null;
-      mask|=a.mask;ms=Math.max(ms,a.ms);ids.push(a.id);
+      if(!a||overlaps(a.mask,node.used)||slot.at+a.ms>model.limit)return null;
+      mask=union(mask,a.mask);ms=Math.max(ms,a.ms);ids.push(a.id);
       if(minS==null||a.loot[4]<minS)minS=a.loot[4];
       if(minL==null||a.loot[3]<minL)minL=a.loot[3];
       for(let i=0;i<score.length;i++)score[i]+=a.score[i]*slot.weights[t];
@@ -199,7 +210,7 @@ function createMineSolver(){
     const i=node.steps.length, bays=s.bays.slice();
     bays[s.b]={i:s.b,busy:true,ready:end,order:i};
     const step={at:s.at,end,bay:s.b,ids,group,weights:s.ts.map(t=>s.weights[t].toString())};
-    return {bays,used:node.used|c.mask,at:s.at,finish,score,steps:node.steps.concat(step),pending:s};
+    return {bays,used:union(node.used,c.mask),at:s.at,finish,score,steps:node.steps.concat(step),pending:s};
   }
   function materialize(model,node){
     const s=node.pending;if(!s)return;
@@ -219,6 +230,11 @@ function createMineSolver(){
     const pref=input.preference;
     function project(score){
       if(!pref)return score;
+      if(pref.weights){
+        const [u,l,c]=pref.weights.map(BigInt);
+        return [score[0]*u+score[1]*l+score[15]*c,...score];
+      }
+      if(pref.mu)return [score[0],score[1]*36000000n+score[13],...score];
       if(pref.balanced)return [score[0]+score[1]+score[2]+score[3]+score[4]+score[6],...score];
       let hit=0n,total=0n;
       for(let i=0;i<5;i++){
@@ -235,10 +251,10 @@ function createMineSolver(){
     const compare=pref?(a,b)=>cmp(project(a),project(b)):cmp;
     const budget=opts.ms??(input.unlimited?Infinity:input.warm?.length?650:1800),clock=opts.now||(()=>performance.now());
     const endTime=clock()+budget,cap=opts.maxNodes??Infinity;
-    const scaled=a=>a.map(v=>{
+    const scaled=a=>a.map((v,i)=>{
       let x=v<0n?-v:v,y=one;
       while(y)[x,y]=[y,x%y];
-      return Number(v/x)/Number(one/x);
+      return Number(v/x)/Number(one/x)/(pref?.mu&&i===1?36000000:1);
     });
     const upper=trips.map(x=>x.ceiling.map(n=>n*one));
     const suffix=[zeros()];
@@ -260,22 +276,22 @@ function createMineSolver(){
       const radix=suffix[0].slice(0,k).map(x=>x/one+1n);
       const encode=(a)=>a.reduce((v,x,j)=>v*radix[j]+x,0n);
       const fallback=suffix.map(row=>encode(row.slice(0,k).map(n=>n/one)));
-      const sets=trips.map(()=>new Map()),future=trips.map(()=>0n),memo=trips.map(()=>new Map());
+      const sets=trips.map(()=>new Map()),future=trips.map(()=>model.initial.used),memo=trips.map(()=>new Map());
       for(const a of model.actions){
         if(a.ms>model.limit)continue;
         const worth=encode(a.score.slice(0,k)),row=sets[a.trip];
         if(!worth)continue;
         if(worth>(row.get(a.mask)||0n))row.set(a.mask,worth);
-        future[a.trip]|=a.mask;
+        future[a.trip]=union(future[a.trip],a.mask);
       }
-      for(let i=trips.length-2;i>=0;i--)future[i]|=future[i+1];
+      for(let i=trips.length-2;i>=0;i--)future[i]=union(future[i],future[i+1]);
       // Evaluate the best rewards first so a tight bound ends the loop early.
       const ordered=sets.map(m=>[...m].sort((a,b)=>a[1]===b[1]?0:a[1]>b[1]?-1:1));
       let states=0;
       function packed(i,used){
         if(i===trips.length)return 0n;
-        used&=future[i];
-        const m=memo[i],prior=m.get(used);
+        used=intersection(used,future[i]);const memoKey=used.join(",");
+        const m=memo[i],prior=m.get(memoKey);
         if(prior!==undefined)return prior;
         // Budget exhaustion may make the bound looser, never optimistic
         // about the incumbent. Skipping trips is allowed in the relaxation.
@@ -285,11 +301,11 @@ function createMineSolver(){
         for(const [mask,gain] of ordered[i]){
           if(v===fallback[i])break;
           if(gain+fallback[i+1]<=v)break;
-          if(mask&used)continue;
-          const alt=gain+packed(i+1,used|mask);
+          if(overlaps(mask,used))continue;
+          const alt=gain+packed(i+1,union(used,mask));
           if(alt>v)v=alt;
         }
-        m.set(used,v);return v;
+        m.set(memoKey,v);return v;
       }
       return (score,i,used,previous)=>{
         let value=packed(i,used);
@@ -309,7 +325,7 @@ function createMineSolver(){
       if(pref)return add(score,suffix[i]);
       return allGrades(score,i,used,rare(score,i,used));
     }
-    const rootCap=bound(zeros(),0,0n);
+    const rootCap=bound(zeros(),0,model.initial.used);
     let published;
     let lastPath=null;
     function update(){
@@ -401,7 +417,7 @@ function createMineSolver(){
           for(const t of slot.ts){
             for(const a of trip.byTheme[t]){
               if(check(true))yield;
-              if(!(a.mask&node.used)&&slot.at+a.ms<=model.limit){row[t]=a;break}
+              if(!(overlaps(a.mask,node.used))&&slot.at+a.ms<=model.limit){row[t]=a;break}
             }
           }
           const c=choice(model,node,slot,row,-1);
@@ -419,7 +435,7 @@ function createMineSolver(){
         }
       }
       if(!last)for(const c of choices){
-        if(check(true))yield;c.cap=bound(c.score,i+1,node.used|c.mask);
+        if(check(true))yield;c.cap=bound(c.score,i+1,union(node.used,c.mask));
       }
       choices.sort((a,b)=>compare(b.cap||b.score,a.cap||a.score)||compare(b.score,a.score));
       for(const c of choices)yield advance(model,node,c);

@@ -85,6 +85,10 @@
       else {
         special.limit=1000000;
         const odds=ratesFor(G.regionOfDex?.(25)||'kanto');
+        special.sd=sd;
+        special.rate=sp.rate;
+        special.sparkRate=odds[2];
+        special.berryRate=odds[3];
         let twin=false;
         for(let i=wait.length;i<special.limit&&(!special.next||!special.shiny);i++){
           const k=next+i;

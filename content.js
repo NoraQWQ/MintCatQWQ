@@ -718,7 +718,7 @@
       '      <div class="pcp-ts-line"><span class="pcp-ts-label">正面</span><span class="pcp-ts-picks" id="pcp-ts-like"></span></div>',
       '      <div class="pcp-ts-line"><span class="pcp-ts-label">负面</span><span class="pcp-ts-picks" id="pcp-ts-bad"></span></div>',
       '      <div class="pcp-ts-line"><span class="pcp-ts-label">模式</span><span class="pcp-modes" id="pcp-ts-mode"><button type="button" data-pbmode="hate" class="on">实用</button><button type="button" data-pbmode="exact">精确</button></span><span class="pcp-ts-hint" id="pcp-ts-hint"></span></div>',
-      '      <div class="pcp-ts-line"><span class="pcp-ts-label">筛选</span><span class="pcp-ts-picks mint-filters"><button id="pcp-ts-shiny" type="button" aria-pressed="false">只看闪光</button><button id="pcp-ts-legend" type="button" aria-pressed="false">只看传说</button><button id="pcp-ts-finished" type="button" aria-pressed="false" title="隐藏正面属性已达到 +20% 的宝可梦">忽略成品</button><span class="ts-refresh-group"><button id="pcp-ts-refresh" type="button">刷新仓库</button><span class="pcp-ts-summary" id="pcp-ts-bp"></span></span></span></div>',
+      '      <div class="pcp-ts-line"><span class="pcp-ts-label">筛选</span><span class="pcp-ts-picks mint-filters"><button id="pcp-ts-shiny" type="button" aria-pressed="false">只看闪光</button><button id="pcp-ts-legend" type="button" aria-pressed="false">只看传说</button><button id="pcp-ts-finished" type="button" aria-pressed="false" title="隐藏正面属性超过 +10% 的宝可梦，正好 +10% 保留">忽略成品</button><span class="ts-refresh-group"><button id="pcp-ts-refresh" type="button">刷新仓库</button><span class="pcp-ts-summary" id="pcp-ts-bp"></span></span></span></div>',
       '    </div>',
       '  </div>',
       '  <div class="pcp-ts-picked" id="pcp-ts-picked">未选择宝可梦</div>',
@@ -1140,11 +1140,30 @@
 
   function setStatus(text) {
     var el = document.getElementById('pcp-state');
-    if (el) el.textContent = text;
+    if (el) { el._snapshot=null;el.textContent = text; }
+  }
+  // Keep loaded icons in place while the clock or counters update.
+  function updateIndicator(el,html){
+    if(el._snapshot===html&&el.firstChild)return;
+    const template=document.createElement('template');
+    template.innerHTML=html;
+    const patch=(parent,next)=>{
+      for(let i=0;i<next.childNodes.length;i++){
+        const a=parent.childNodes[i],b=next.childNodes[i];
+        if(a?.isEqualNode(b))continue;
+        if(!a)parent.append(b.cloneNode(true));
+        else if(a.nodeType===3&&b.nodeType===3)a.data=b.data;
+        else if(a.nodeType===1&&a.cloneNode(false).isEqualNode(b.cloneNode(false)))patch(a,b);
+        else a.replaceWith(b.cloneNode(true));
+      }
+      while(parent.childNodes.length>next.childNodes.length)parent.lastChild.remove();
+    };
+    patch(el,template.content);el._snapshot=html;
   }
   function renderState() {
     var el = document.getElementById('pcp-state');
     if (!el) return;
+    if (!summary?.ok)el._snapshot=null;
     if (!summary) { el.textContent = '尚未读取存档。'; return; }
     if (!summary.ok) {
       el.innerHTML = '<span class="warn">' + esc(summary.error || '不可用') + '</span>';
@@ -1170,7 +1189,7 @@
       ? '剩 ' + Math.ceil((capture.until - Date.now()) / 60000) + ' 分'
       : '库存 ' + (saveData?.items?.['golden-razz-berry'] || 0)));
     sub.push('每颗 ' + summary.buffMin + ' 分，最多 ' + summary.buffStack + ' 颗');
-    el.innerHTML = parts.join(' · ') + '<br><small class="pcp-sub">' + fruitIcons(sub.join(' · ')) + '</small>';
+    updateIndicator(el,parts.join(' · ') + '<br><small class="pcp-sub">' + fruitIcons(sub.join(' · ')) + '</small>');
     const multiplier = document.getElementById('pcp-starf-mult');
     if (multiplier && summary.berryMult > 1) multiplier.textContent = summary.berryMult;
   }
@@ -1700,8 +1719,8 @@
     const m = first.m;
     if (!document.getElementById('pcp-track-name')) banner.innerHTML = '<div><b id="pcp-track-name"></b><span id="pcp-track-place"></span><small id="pcp-track-fruit"></small></div><button type="button" title="取消当前标记" aria-label="取消当前标记">×</button>';
     document.getElementById('pcp-track-name').textContent = '★ ' + m.name + ' · ' + count(first);
-    document.getElementById('pcp-track-place').innerHTML = esc(dest(m)) + ' · ' + conditionIcons(condText(m));
-    document.getElementById('pcp-track-fruit').innerHTML = fruitIcons(first.note);
+    updateIndicator(document.getElementById('pcp-track-place'),esc(dest(m)) + ' · ' + conditionIcons(condText(m)));
+    updateIndicator(document.getElementById('pcp-track-fruit'),fruitIcons(first.note));
     banner.querySelector('button').dataset.mk = m.key;
     nb.textContent = '共 ' + infos.length + ' 只';
     tg.textContent = marksOpen ? '▴' : '▾';

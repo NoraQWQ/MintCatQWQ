@@ -1326,7 +1326,7 @@
         current: false, hit: null, hits: 0, scanned: 0
       };
       var curLike = t && PB.valid(t) ? ((PB.ups(t) || [])[0] || '') : '';
-      out.finished = !!(curLike && PB.eff(t.up[curLike]) >= 0.2);
+      out.finished = !!(curLike && PB.ups(t).some(k=>PB.eff(t.up[k]) > 0.1));
       out.current = !!(t && PB.valid(t) && PB.matches({ hate: t.h, like: curLike }, rule));
       var fm = PB.findMatches(state, mon, rule, 200, 3, true);
       out.scanned = fm.scanned;

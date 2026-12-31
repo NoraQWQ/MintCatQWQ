@@ -227,6 +227,7 @@
       }).join('') + '</div>';
     }
 
+    let previousList;
     async function load(forceRefresh = false) {
       if (busy && !forceRefresh) return;
       const ticket = ++seq;
@@ -243,8 +244,11 @@
           if (ticket !== seq) return;
           if (res2) data = res2;
         }
-        render();
+        const key=JSON.stringify(data,(k,v)=>k==='now'?undefined:v);
+        if(forceRefresh||key!==previousList)render();
+        previousList=key;
       } catch (err) {
+        previousList=null;
         if (ticket === seq) {
           data = { error: err?.message || '读取好友数据失败。' };
           render();

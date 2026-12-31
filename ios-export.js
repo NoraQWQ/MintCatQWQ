@@ -1,6 +1,6 @@
 'use strict';
 // This adapter runs only inside the exported userscript.
-function iosRuntime(version,assets,frames){
+function iosRuntime(version,assets,frames,runner){
   const urls=new Map();
   function url(path){
     if(urls.has(path))return urls.get(path);
@@ -26,7 +26,7 @@ function iosRuntime(version,assets,frames){
     urls.set(path,link);
     return link;
   }
-  return {runtime:{ios:true,getURL:url,getManifest:()=>({version})}};
+  return {runtime:{ios:true,catchWorker(){if(!urls.has('catchWorker'))urls.set('catchWorker',URL.createObjectURL(new Blob([runner],{type:'text/javascript'})));return new Worker(urls.get('catchWorker'))},getURL:url,getManifest:()=>({version})}};
 }
 
 // A verified ZIP is the only input. Do not embed extension update code or distribution settings.
@@ -56,6 +56,7 @@ globalThis.pcpMakeIOS=function(files,version){
       '<script'+(kind||'')+'>'+(name==='elite.html'?'/*LOCAL_ASSETS*/':'')+
       code(prefix+file).replace(/<\/script/gi,'<\\/script')+'\n</script>');
   }
+  const runner=JSON.parse(str('engine/off-worker.js').split('// PACKED RUNNER').pop().replace(/^\s*const offlineRunner\s*=\s*/,'').replace(/;\s*$/,''));
   const header=['// ==UserScript==','// @name         薄荷猫QWQ','// @namespace    NoraQWQ/pokecatch',
     '// @version      '+version,'// @author       NoraQWQ','// @description  PokeCatch 本地助手 · iOS',
     ...early.matches.map(site=>'// @match        '+site),
@@ -63,7 +64,7 @@ globalThis.pcpMakeIOS=function(files,version){
   return [...header,'/*\n'+str('NOTICE.txt').replaceAll('*/','* /')+'\n*/',
     '(function(){ "use strict"; if(self!==top||window.__mintQWQ||document.getElementById("pcp-panel"))return;window.__mintQWQ=true;',
     ...early.js.map(code),
-    'const chrome=('+iosRuntime.toString()+')('+[version,assets,frames].map(x=>JSON.stringify(x)).join(',')+');',
+    'const chrome=('+iosRuntime.toString()+')('+[version,assets,frames,runner].map(x=>JSON.stringify(x)).join(',')+');',
     'function start(){if(document.getElementById("pcp-panel"))return;',
     'const style=document.createElement("style");style.textContent='+JSON.stringify(late.css.map(str).join('\n'))+';document.head.append(style);',
     ...late.js.map(f=>'{\n'+code(f)+'\n}'),

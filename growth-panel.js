@@ -85,6 +85,12 @@
     const tabs=['蛋与孵化','树果','经验','糖果与金钱','晶洞','幻兽','基拉祈','最优搭配'];
     const geodeNames=['常见','少见','稀有','传说','至尊'];
     function selectBar(node,labels,selected,change){
+      const key=JSON.stringify(labels);
+      if(node.dataset.set===key&&node.children.length===labels.length){
+        [...node.children].forEach((b,i)=>{b.setAttribute('aria-pressed',String(i===selected));b.onclick=()=>change(i)});
+        return;
+      }
+      node.dataset.set=key;
       const buttons=labels.map((name,i)=>{
         const b=document.createElement('button');b.type='button';b.textContent=name;
         b.setAttribute('aria-pressed',String(i===selected));b.onclick=()=>change(i);
@@ -257,10 +263,15 @@
         }
       }
       const cell=(tag,text,i)=>!compareRanks&&i!==rank?'':'<'+tag+(i===rank?' class="mc-focus"':'')+'>'+rich(text)+'</'+tag+'>';
-      const table=rows.length?'<div class="mc-grid-wrap'+(compareRanks?'':' mc-solo')+'"><table class="mc-grid"><thead><tr><th>精灵与效果</th>'+stages.map((x,i)=>cell('th',x+'阶',i)).join('')+'</tr></thead><tbody>'+
+      const table=rows.length?'<div class="mc-grid-wrap'+(compareRanks?'':' mc-solo')+'"><table class="mc-rank-table"><thead><tr><th>精灵与效果</th>'+stages.map((x,i)=>cell('th',x+'阶',i)).join('')+'</tr></thead><tbody>'+
         rows.map(([label,values])=>'<tr><th>'+rich(label)+'</th>'+values.map((s,i)=>cell('td',s,i)).join('')+'</tr>').join('')+'</tbody></table></div>':'';
-      out.innerHTML='<div class="mc-lead"><b>'+esc(title)+'</b>　'+rich(lead)+'</div>'+extra+table+after+'<p class="pg-note">'+rich(note)+'</p>'+
+      const overview='<div class="mc-lead"><b>'+esc(title)+'</b>　'+rich(lead)+'</div>'+extra+table+after+'<p class="pg-note">'+rich(note)+'</p>'+
         (rows.some(([l])=>l.includes('⁎'))?'<small>⁎ 当前存档或版本尚不可用。</small>':'');
+      if(!out.firstChild||out._last!==overview){
+        const prev=out.querySelector('.mc-grid-wrap'),top=prev?.scrollTop||0,left=prev?.scrollLeft||0;
+        out.innerHTML=overview;out._last=overview;
+        out.querySelector('.mc-grid-wrap')?.scrollTo(left,top);
+      }
       if($('polish'))selectBar($('polish'),['标准采矿','品质提升 +1'],+polish,i=>{polish=!!i;renderSupports(a)});
       const wrap=out.querySelector('.mc-grid-wrap'),focus=out.querySelector('thead .mc-focus');
       if(wrap&&focus&&focus.offsetLeft+focus.offsetWidth>wrap.clientWidth)wrap.scrollLeft=Math.max(0,focus.offsetLeft+focus.offsetWidth-wrap.clientWidth+4);
@@ -306,23 +317,28 @@
       const html=rows.map((r,i)=>'<tr'+(r.spike?' class="pg-spike"':i?'':' class="pg-now"')+'><th>'+(i+1)+'<small>k='+r.k+'</small></th><td>'+
         esc(r.queued?'排队蛋':parent(r.parent))+(r.spike?'<b> 刺刺耳</b>':r.second?'<b> 双蛋②</b>':r.locked?' · 锁闪':'')+'</td>'+
         r.hits.map(hit=>hit?'<td class="pg-hit">★ 闪</td>':'<td>普</td>').join('')+'</tr>').join('');
-      $('egg-body').innerHTML='<div class="pg-pick"><b>'+iconImg(25,'mc-inline',false)+'固定皮卡丘亲代 · 关都</b><strong>'+iconImg(17201,'mc-inline',false)+esc(tip)+'</strong>'+
-        (s.reason?'':'<strong>'+iconImg(17201,'mc-inline',true)+'闪光刺刺耳皮丘 · '+position(s.shiny)+'</strong><span>闪光目标按闪光皮卡丘亲代计算</span><small>从下颗蛋起算，含排队占位，仅计已有果效。无需放亲本即可试算，实际产蛋仍需满足游戏条件。</small>')+
+      const markup='<div class="pg-pick"><b>'+iconImg(25,'mc-inline',false)+'固定皮卡丘亲代 · 关都</b><strong>'+iconImg(17201,'mc-inline',false)+esc(tip)+'</strong>'+
+        (s.reason?'':'<strong>'+iconImg(17201,'mc-inline',true)+'闪光刺刺耳皮丘 · '+position(s.shiny)+'</strong><span>百变怪 ×'+s.sd+' · 出形态 '+pct(s.rate)+' · 闪光亲代判闪 '+pct(s.sparkRate)+(d.fed?'（果效内 '+pct(s.berryRate)+'）':'')+'</span><small>从下颗蛋起算，含排队占位，仅计已有果效。档位只影响判闪，同一蛋位可能连续命中多个档位。无需放亲本即可试算，实际产蛋仍需满足游戏条件。</small>')+
         (s.stock.length||s.owned?'<span>'+esc([s.stock.length?'现有蛋位 '+s.stock.join('、'):'',s.owned?'已持有，再孵出会转家族经验':''].filter(Boolean).join(' · '))+'</span>':'')+'</div>'+
         '<div class="pg-metrics">'+stats+'</div><p class="pg-note">位置按当前培育屋顺序，★ 表示闪光亲本。四列为亲本和靛莓果组合试算，排队蛋不由亲本产出。实际以服务器判定为准。</p>'+
         '<div class="egg-list"><table><thead><tr><th>第几枚</th><th>亲本位置</th>'+heads+'</tr></thead><tbody>'+html+'</tbody></table></div>';
+      const body=$('egg-body');
+      if(!body.firstChild||body._eggs!==markup){
+        const list=body.querySelector('.egg-list'),pos=[list?.scrollTop||0,list?.scrollLeft||0];
+        body.innerHTML=markup;body._eggs=markup;
+        const target=body.querySelector('.egg-list');if(target)target.scrollTo(pos[1],pos[0]);
+      }
     }
     async function loadEggs() {
       const id = ++eggSeq, save = readSave(), sig = signature(save);
       if(eggOwner!==identity(save)){resetNursery();eggOwner=identity(save)}
       eggSignature = sig;
-      $('egg-body').replaceChildren();
       try {
-        $('egg-status').textContent = '正在读取培育屋…';
+        if(!eggData)$('egg-status').textContent = '正在读取培育屋…';
         const result = await query('eggs',save,{tier:sdIndex});
         if (id!==eggSeq || identity(readSave())!==identity(save)) return;
         showEggs(result);
-      } catch (e) { if (id===eggSeq){resetNursery();$('egg-status').textContent = e.message;} }
+      } catch (e) { if (id===eggSeq){eggSignature=null;$('egg-status').textContent = e.message;} }
     }
     $('egg-refresh').onclick = loadEggs;
 
@@ -384,7 +400,11 @@
         ).join('') || '<span class="pg-note">没有匹配的候选宝可梦</span>') + '</div></details>';
       parts.push(poolHtml);
 
-      $('tw-body').innerHTML = parts.join('');
+      const body=$('tw-body'),markup=parts.join('');
+      if(body._last===markup&&body.firstChild)return;
+      const wasOpen=body.querySelector('.tw-pool-fold')?.open;
+      body.innerHTML=markup;body._last=markup;
+      if(wasOpen)body.querySelector('.tw-pool-fold').open=true;
       const qInput = $('tw-pool-q');
       if (qInput) {
         qInput.oninput = () => {
@@ -400,9 +420,8 @@
     async function loadTower() {
       const id = ++twSeq, save = readSave(), sig = towerSig(save);
       twSignature = sig;
-      $('tw-body').replaceChildren();
       try {
-        $('tw-status').textContent = '正在计算对战塔异色蛋…';
+        if(!$('tw-body').firstChild)$('tw-status').textContent = '正在计算对战塔异色蛋…';
         let result = await root.PCPMine?.towerEggs?.().catch(() => null);
         if (!result?.ok) {
           const [fallback, cs] = await Promise.all([
@@ -525,7 +544,7 @@
       if (!data) return;
       if (owner!==identity(readSave())) { clear(); return; }
       clearTimeout(timer);
-      $('results').textContent = '正在比较路线与糖果分配…';
+      if(!$('results').firstChild)$('results').textContent = '正在比较路线与糖果分配…';
       timer = setTimeout(() => {
         try { drawPlan(); }
         catch(e) { $('results').textContent = e.message; }
@@ -536,9 +555,8 @@
       const id = ++trainSeq, save = readSave(), selected = mon()?.uid;
       clearTimeout(timer);
       $('refresh').disabled = true;
-      $('controls').hidden = true;
-      $('results').replaceChildren();
-      $('train-status').textContent = '正在读取升级曲线并采样已解锁章节…';
+      if(!data)$('controls').hidden = true;
+      if(!data)$('train-status').textContent = '正在读取升级曲线并采样已解锁章节…';
       try {
         const result = await query('training',save);
         if (id!==trainSeq || identity(save)!==identity(readSave())) return;
