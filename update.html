@@ -28,7 +28,14 @@
 <div class="buttons extra"><button id="restore" hidden>恢复上次备份</button><button id="manage">打开管理扩展</button></div>
 
 
+  <section class="mc-package">
+    <h2>本机版本 <span id="package-version"></span></h2>
+    <p>可随时导出已安装的版本。文件只包含插件，不含存档或账号数据。</p>
+    <div class="buttons"><button type="button" class="primary" id="pkg-zip">下载本版 ZIP</button><button type="button" id="pkg-js">下载本版 JS</button></div>
+    <small id="pkg-status" role="status"></small>
+  </section>
+  <section class="mc-archive"><h2>更新公告</h2><div id="mc-news"></div></section>
 </article>
 <footer><strong>手动安装</strong>
 <p>电脑端解压 ZIP 并重新加载扩展。iOS 端将 .user.js 导入支持页面环境和文档启动时运行的用户脚本管理器，允许访问游戏站点，保留一份启用的脚本。若游戏页面没有自动刷新，请手动刷新。检查更新无需 GitHub 账号，不会上传游戏存档。</p></footer>
-</main><script src="updates.js"></script><script src="install.js"></script><script src="ios-export.js"></script><script src="update-page.js"></script></body></html>
+</main><script src="updates.js"></script><script src="install.js"></script><script src="ios-export.js"></script><script src="update-page.js"></script><script src="game-news.js"></script><script src="package-files.js"></script><script src="package-export.js"></script></body></html>

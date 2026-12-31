@@ -43,13 +43,14 @@ globalThis.pcpMakeIOS=function(files,version){
   }
   const assets={},frames={};
   for(const name of [...set.keys()].sort()){
+    if(name.startsWith('elite-engine/')||name==='worker.js')continue;
     if(!/^(?:icons\/[\w.-]+\.(?:png|svg)|atlas\.webp|engine\/(?:lang|app)\.gz|elite-engine\/(?:wasm|data)\/[\w.-]+\.gz|worker\.js)$/.test(name))continue;
     const bytes=get(name);
     let raw='';
     for(let i=0;i<bytes.length;i+=16384)raw+=String.fromCharCode(...bytes.subarray(i,i+16384));
     assets[name]=btoa(raw);
   }
-  for(const name of ['engine/engine.html','ug-sandbox.html','engine/offline.html','elite.html']){
+  for(const name of ['engine/engine.html','ug-sandbox.html','engine/offline.html']){
     const prefix=name.slice(0,name.lastIndexOf('/')+1);
     frames[name]=str(name).replace(/<script( type="module")? src="([^"]+)"><\/script>/g,(_,kind,file)=>
       '<script'+(kind||'')+'>'+(name==='elite.html'?'/*LOCAL_ASSETS*/':'')+

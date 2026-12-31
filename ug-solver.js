@@ -269,6 +269,8 @@ function createMineSolver(){
         future[a.trip]|=a.mask;
       }
       for(let i=trips.length-2;i>=0;i--)future[i]|=future[i+1];
+      // Evaluate the best rewards first so a tight bound ends the loop early.
+      const ordered=sets.map(m=>[...m].sort((a,b)=>a[1]===b[1]?0:a[1]>b[1]?-1:1));
       let states=0;
       function packed(i,used){
         if(i===trips.length)return 0n;
@@ -280,9 +282,10 @@ function createMineSolver(){
         if(states>=cap||clock()>=packUntil)return fallback[i];
         states++;packStates++;
         let v=packed(i+1,used);
-        for(const [mask,gain] of sets[i]){
+        for(const [mask,gain] of ordered[i]){
           if(v===fallback[i])break;
-          if(mask&used||gain+fallback[i+1]<=v)continue;
+          if(gain+fallback[i+1]<=v)break;
+          if(mask&used)continue;
           const alt=gain+packed(i+1,used|mask);
           if(alt>v)v=alt;
         }
@@ -308,12 +311,15 @@ function createMineSolver(){
     }
     const rootCap=bound(zeros(),0,0n);
     let published;
+    let lastPath=null;
     function update(){
       if(best.steps.length&&published!==best&&opts.checkpoint){
         opts.checkpoint(report(true));
         published=best;
       }
-      opts.progress?.({states,ready:!!best.steps.length,lower:scaled(project(best.score)).slice(0,2),upper:scaled(project(rootCap)).slice(0,2)});
+      const path=lastPath===best?undefined:best.steps.map(({bay,ids})=>({bay,ids}));
+      lastPath=best;
+      opts.progress?.({states,path,ready:!!best.steps.length,lower:scaled(project(best.score)).slice(0,2),upper:scaled(project(rootCap)).slice(0,2)});
     }
     let sliceAt=clock();
     const check=(canYield=false)=>{

@@ -1,0 +1,50 @@
+/* Newest first. Keep previous entries when adding a release. */
+globalThis.PCPGameNews=Object.freeze({
+  '2.5.0':[
+    ['捕获 k 值','训练家卡片上点「捕获 k 值」，查看下一投能抓哪些首领、还需垫几投、是否需要金色蔓莓果。游走神兽也计入同一序列，背包有大师球时会提示自动消耗。','friend-ball'],
+    ['离线预测','右侧按钮沿用原来的刷新流程。查看预计捕获时间，或试算对战塔和糖果工厂能到达的最高层。','explorer-kit'],
+    ['精英配队','模拟前核对游戏规则，用游戏战斗引擎复测。传说和超级团体战可展开全档规划，优先试算异色、普通，再看精英各档。保留稳定和速杀，支持查看上阵记录。','versus'],
+    ['培育屋','辅助精灵和道具改为可点图标。可对比各阶效果、晶洞概率、基拉祈许愿和搭配。异色寄养经验按五倍计算，蛋闪倍率可自动跟随百变怪或手动选择。','mystery-egg'],
+    ['地下通道','晶洞透视计入 250 层起的至尊概率变化。候选验证优先补算高层路线，进度条下显示已找到的高层至尊方案。','geode-mega']
+  ],
+  '2.4.1':[
+    ['候选验证续算','暂停后点「继续计算」，沿用开始时的仓库、矿道、时间和搜索进度。升级、捕捉、开晶洞或游戏日变化都不会打断续算。','geode-legendary'],
+    ['派遣提醒','新派遣、召回或收回队伍后需要重新规划。出发前请核对时间和队员。刷新前可保存方案，搜索进度仅在本页保留。','explorer-kit'],
+    ['星桃果图标','顶部的闪光剩余次数、果效时间和库存，以及路闪的倍率按钮都换成了星桃果图标。','icon48']
+  ],
+  '2.4.0':[
+    ['地下通道','今天的派遣用完即可规划明日。可以保存五份方案，候选验证支持暂停、查看和继续计算。','explorer-kit'],
+    ['图鉴与性格','六项种族值改用彩色条对比，性格页可隐藏正面加成已达 20% 的成品。训练家昵称补上编号。','icon48'],
+    ['路闪与进阶','天气、时段和树果改用图标，结果行显示章节背景。','rainbow']
+  ],
+  '2.3.1':[
+    ['图鉴标记','普通个体和异色个体分别用青色、金色光圈表示持有状态。','friend-ball'],
+    ['图鉴技能','可查看当前有效招式的命中率、异常效果和连击威力，过滤禁用和未生效的招式。','versus']
+  ],
+  '2.3.0':[
+    ['图鉴和路闪','点开卡片查看种族值和技能，支持单项排序和筛选已解锁但未持有的个体。','friend-ball'],
+    ['培育屋和特殊相遇','可试算刺刺耳皮丘，计入排队蛋和果效。点特殊宝可梦图标查看刷取时间。','mystery-egg'],
+    ['队伍与进阶','性格、家族、交换和精英换用卡片。精英组队可同步禁招。','versus'],
+    ['离线预测','减少对战塔重复筛选，修正对战塔和糖果工厂结束时间。','explorer-kit']
+  ],
+  '2.2.1':[
+    ['地下通道','修正借用好友宝可梦时少算一只主力的问题。出发核对计入地区异色图鉴、借用异色和禁招变化。','geode-rare'],
+    ['离线预测','核对版本后复用本机规则，缩短重复预测的等待时间。','explorer-kit']
+  ]
+});
+globalThis.pcpRenderNews=function(host,icon){
+  for(const [version,entries] of Object.entries(globalThis.PCPGameNews)){
+    const group=document.createElement('details'),title=document.createElement('summary');
+    group.open=version===chrome.runtime.getManifest().version;
+    title.textContent='v'+version+'　'+entries.map(x=>x[0]).slice(0,2).join(' · ')+(entries.length>2?' 等':'');
+    group.append(title);
+    for(const [heading,body,name] of entries){
+      const row=document.createElement('section'),b=document.createElement('strong'),p=document.createElement('p');
+      b.textContent=heading;p.textContent=body;
+      const img=icon?icon(name):document.createElement('img');
+      if(!icon){img.src=chrome.runtime.getURL('icons/'+name+'.png');img.alt=''}
+      row.append(img,b,p);group.append(row);
+    }
+    host.append(group);
+  }
+};

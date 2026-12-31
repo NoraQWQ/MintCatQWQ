@@ -688,7 +688,7 @@ function mount(readSave,iconImg){
         note(d?.baseline!=null?'本方案按验证开始时的条件计算。当前状态有变化，派遣前请核对。':'状态或设置已变，请按当前游戏日重新规划。','day-warn');
       }
       if(!d){
-        if(only)note('优先试算透视范围内 300 层及以上的至尊，再比较全天收益。当前模拟到 '+scanDepth+' 层。');
+        if(only)note('优先试算透视范围内 250 层及以上的至尊，再比较全天收益。当前模拟到 '+scanDepth+' 层。');
         note(data.dailyRunning?'正在隔离副本中计算各矿道的队伍与起点。': 
           !data.left?'今日派遣次数已用完。':(goal==='pick'?'优先 '+goalName(quality,type)+'。':only?(verify==='off'?tierHint:proofHint):'按晶洞和糖果总数选队。')+'仅点击按钮时规划。');
         return card;
@@ -927,6 +927,10 @@ function mount(readSave,iconImg){
         data.dailyRunning?(data.dailyStage||"准备十趟规划")+"…":runModeNote,data.notice].filter(Boolean).join(' ');
       if(data.paused)status.textContent=data.daily?'已暂停，可查看或保存当前最优方案。未派遣、召回或收回队伍时，可按开始时的条件继续计算。':'已暂停，还没有可用方案。点击继续计算。';
       progressRow.hidden=!running;
+      let deepHint=module.querySelector('#mine-deep-hint');
+      if(!deepHint){deepHint=create('div','','mine-deep-hint');deepHint.id='mine-deep-hint';progressRow.after(deepHint)}
+      deepHint.hidden=!(data.deepHint&&(running||data.paused));
+      deepHint.textContent=data.deepHint||'';
       stopButton.hidden=!data.paused&&(!running||data.sampling&&data.ready);
       setClock(running?data.startedAt:null);
       completedTime.hidden=running||!Number.isFinite(data.elapsedMs);
@@ -1011,6 +1015,14 @@ function mount(readSave,iconImg){
         const more=create('button','其他物品','hub-other');more.type='button';more.id='mine-xray-other';more.setAttribute('aria-pressed',String(other));more.onclick=e=>{e.stopPropagation();e.preventDefault();other=!other;render(lastData)};if(sumEl)sumEl.append(more);
         controls.append(tripWrap,depthWrap);
         xraySec.append(controls,create('div','从下一趟起按每天用完次数估算，透视趟数不影响今日排程。假设每趟挖到所选层数，开洞顺序先计库存和在途。','hub-caption'));
+        const bands=data.xray.bands||[],rate=x=>+(100*x).toFixed(4)+'%';
+        if(bands.length){
+          const boost=create('div',null,'mc-mine-rate');
+          boost.append(create('b','至尊概率 · 单次掉落抽取'));
+          for(const b of bands)boost.append(create('div','F'+b.from+' 起　墙壁 '+rate(b.wall)+'　守卫 '+rate(b.guard)));
+          boost.append(create('small','按当前掉落池归一化。每层可能抽取多次，起点加成影响抽取次数。'));
+          xraySec.append(boost);
+        }
         if(data.cloud)xraySec.append(create('div','联网派遣时，晶洞的层数、数量和品质可能与透视不同。','hub-caption'));
         const list=create('div',null,'mine-xray-list');
         for(const t of data.xray.trips){
@@ -1021,10 +1033,15 @@ function mount(readSave,iconImg){
           const leftEl=create('span',null,'mine-xray-idx');
           leftEl.append(
             create('span',isOpen?'▾':'▸','mine-xray-caret'),
-            create('b','第 '+t.dayIndex+' 趟'),
+            create('b','第 '+t.dayIndex+' 趟'),create('small','k='+t.runN),
             create('small',t.isToday?'今日':t.dayOffset===1?'次日':'+'+t.dayOffset+'天','mine-xray-day')
           );
           const midEl=create('span',t.bestStart+'层起','mine-xray-start');
+          const deepFloors=[...new Set(t.byStart.flatMap(o=>o.supremeFloors.filter(f=>f>=250)))].sort((a,b)=>a-b);
+          if(deepFloors.length){
+            const deepLine=create('small','高层至尊 · F'+deepFloors.join(' / F')+'（各起点合并）','mc-deep-line');
+            itemWrap.append(deepLine);
+          }
           const rightEl=create('span',null,'mine-xray-loot');
           if(other)rightEl.append(valuesBox(t.goods));
           else{
@@ -1105,5 +1122,5 @@ function mount(readSave,iconImg){
   }
   return setup(send);
 }
-globalThis.PCPMine={mount,dailyBoss:mode=>send('mega-mine-dailyBoss',{mode}),trade:payload=>send('mega-mine-trade',payload),friends:payload=>send('mega-mine-friends',payload||{}),cloudState:()=>send('mega-mine-cloudState',{}),monNames:ids=>send('mega-mine-monNames',{ids}),towerEggs:()=>send('mega-mine-towerEggs',{}),spriteMeta:()=>send('mega-mine-spriteMeta',{}),html:"<div id=\"pcp-mine\" class=\"pcp-body pcp-growth\" hidden>\n  <div class=\"pg-scroll\">\n    <div class=\"mine-tools\">\n      <button id=\"mine-stop\" type=\"button\" hidden>停止计算</button>\n      <span id=\"mine-completed-time\" class=\"mine-timer\" hidden>已用时 <time id=\"mine-finished\">00:00</time></span>\n    </div>\n    <div id=\"mine-progress-row\" class=\"mine-progress-row\" hidden>\n      <progress id=\"mine-progress\" max=\"100\" aria-label=\"配队模拟进度\"></progress>\n      <span id=\"mine-percent\" aria-hidden=\"true\"></span>\n      <span class=\"mine-timer\">用时 <time id=\"mine-elapsed\">00:00</time></span>\n    </div>\n<p id=\"mine-status\" role=\"status\"></p>\n    <div id=\"mine-results\"></div>\n  </div>\n</div>"};
+globalThis.PCPMine={mount,eliteHistory:zoneId=>send('mega-mine-eliteHistory',{zoneId}),dailyBoss:mode=>send('mega-mine-dailyBoss',{mode}),trade:payload=>send('mega-mine-trade',payload),friends:payload=>send('mega-mine-friends',payload||{}),cloudState:()=>send('mega-mine-cloudState',{}),monNames:ids=>send('mega-mine-monNames',{ids}),towerEggs:()=>send('mega-mine-towerEggs',{}),spriteMeta:()=>send('mega-mine-spriteMeta',{}),html:"<div id=\"pcp-mine\" class=\"pcp-body pcp-growth\" hidden>\n  <div class=\"pg-scroll\">\n    <div class=\"mine-tools\">\n      <button id=\"mine-stop\" type=\"button\" hidden>停止计算</button>\n      <span id=\"mine-completed-time\" class=\"mine-timer\" hidden>已用时 <time id=\"mine-finished\">00:00</time></span>\n    </div>\n    <div id=\"mine-progress-row\" class=\"mine-progress-row\" hidden>\n      <progress id=\"mine-progress\" max=\"100\" aria-label=\"配队模拟进度\"></progress>\n      <span id=\"mine-percent\" aria-hidden=\"true\"></span>\n      <span class=\"mine-timer\">用时 <time id=\"mine-elapsed\">00:00</time></span>\n    </div>\n<p id=\"mine-status\" role=\"status\"></p>\n    <div id=\"mine-results\"></div>\n  </div>\n</div>"};
 })();

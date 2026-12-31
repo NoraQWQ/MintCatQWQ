@@ -3,12 +3,57 @@
   'use strict';
   const clone = v => globalThis.PCPGameRuntime ? globalThis.PCPGameRuntime.clone(v) : (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
 
-  function eggs({ns}, save) {
+  // Calculate conditional probabilities for exactly one return. Diancie
+  // upgrades only a common or uncommon result, after all the game rolls.
+  function geodeOdds(cfg,rank,mega,polish=false){
+    const up=cfg.up[rank],steps=[up,up,...cfg.top],out=[0,0,0,0,0];
+    let rest=1;
+    for(let tier=0;tier<5;tier++){
+      const p=tier>=(mega?4:3)?0:steps[tier];
+      out[tier+(polish&&tier<2?1:0)]+=rest*(1-p);
+      rest*=p;
+    }
+    return out;
+  }
+  function supportData(ns,pen){
+    const {Game:G,CONFIG:{PENSION:cfg}}=ns,S=cfg.SUPPORTS,mega=!!ns.Mega?.open?.();
+    if(!S?.eggs?.v||!G.penSupports||!G.wishGifts)throw Error('当前版本缺少辅助精灵数据。');
+    const slots=G.penSupports(),ditto=G.pensionDitto();
+    const active=slots.map(({mon:m})=>({id:m.id,name:G.DEX[m.id]?.name||'#'+m.id,key:G.supportKey(m.id),rank:G.supportRank(m),shiny:!!m.shiny}));
+    const tiers=[1,...S.eggs.v],auto=ditto?.shiny?G.support('eggs')||1:1;
+    const names={},items={},open={};
+    for(const v of Object.values(S))for(const id of v.mons){
+      names[id]=G.DEX[id]?.name||(id===765?'智挥猩（未开放）':'#'+id);
+      open[id]=!!G.DEX[id]&&!!G.supportKey(id);
+    }
+    for(const id of new Set([...Object.keys(S.seek.v),...Object.keys(S.wish.gifts)]))items[id]=ns.ITEM_NAMES[id]||cfg.BERRIES[id]?.name||id;
+    const gifts=S.eggs.v.map((_,rank)=>{
+      const available=G.wishGifts(rank),total=available.reduce((n,v)=>n+v.w,0);
+      return Object.fromEntries(available.map(v=>[v.key,{n:v.n,p:v.w/total,t:v.t}]));
+    });
+    const geodes=S.geode.v.map((_,i)=>[geodeOdds(S.geode,i,mega),geodeOdds(S.geode,i,mega,true)]);
+    const xp=G.penGuests().map(({mon})=>({id:mon.id,name:G.DEX[mon.id]?.name||'#'+mon.id,shiny:!!mon.shiny,
+      rate:(mon.shiny?cfg.SHINY_CANDY_MULT:1)*(1+G.supportXp(mon))}));
+    const eggRank=ditto?.shiny?G.supportRank(ditto):null;
+    return {S,tiers,auto,eggRank,hasDitto:!!ditto,active,names,items,open,mega,gifts,geodes,xp,slots:G.penOpen('support'),
+      candyXP:S.candy.size.map(x=>ns.CONFIG.EXP_CANDIES['exp-candy-'+x].xp),xpMult:cfg.SHINY_CANDY_MULT,minutes:cfg.CANDY_MIN,geodeOpen:G.supportOpen('geode'),hold:cfg.SUPPORT_HOLD_MS/36e5};
+  }
+
+  function eggs({ns}, save, opts={}) {
     const G = ns.Game;
     if (save?.trainer?.id == null || save.trainer.since == null) throw Error('未读到训练家信息，请进入游戏后刷新。');
     if (!G.fixedRoll || !G.eggRate) throw Error('当前游戏没有提供本地蛋判定。');
     return withTravel(ns.STORY,save,()=>G.sandbox(clone(save), () => {
       const pen = G.pension();
+      // Follow the game's one-off migration on the sandbox copy only.
+      if(!pen.supIn&&!G.penSupports().length){
+        const dittos=pen.mons.filter(x=>x.mon?.id===132),d=dittos.find(x=>x.mon.shiny)||dittos[0];
+        if(d){d.sup=1;pen.mons=[...pen.mons.filter(x=>x!==d),d]}
+      }
+      const support=supportData(ns,pen);
+      const sd=Number.isInteger(opts.tier)&&opts.tier>=0&&opts.tier<support.tiers.length?support.tiers[opts.tier]:support.auto;
+      const hatch=support.active.find(x=>x.key==='hatch');
+      const two=hatch?support.S.hatch.two[hatch.rank]/100:0;
       const existing = Array.isArray(pen.eggs) ? pen.eggs : [];
       const next = Number.isSafeInteger(pen.laid) ? pen.laid : (+save.stats?.hatched || 0) + existing.length;
       const start=next;
@@ -26,7 +71,7 @@
       const byRegion=new Map();
       const ratesFor=reg=>{
         if(!byRegion.has(reg)){
-          const a=[[0,0],[0,1],[2,0],[2,1]].map(([sp,bx])=>G.eggRate({reg,sp,bx}));
+          const a=[[0,0],[0,1],[2,0],[2,1]].map(([sp,bx])=>G.eggRate({reg,sp,bx,sd}));
           if(!a.every(r=>Number.isFinite(r)&&r>=0&&r<=1))throw Error('当前版本无法读取蛋闪率。');
           byRegion.set(reg,a);
         }
@@ -40,24 +85,31 @@
       else {
         special.limit=1000000;
         const odds=ratesFor(G.regionOfDex?.(25)||'kanto');
+        let twin=false;
         for(let i=wait.length;i<special.limit&&(!special.next||!special.shiny);i++){
           const k=next+i;
-          if(G.fixedRoll('egg',k,2)>=sp.rate)continue;
+          if(twin){twin=false;continue}
+          if(G.fixedRoll('egg',k,2)>=sp.rate){twin=two>0&&G.fixedRoll('two',k)*100<two*100;continue}
           const roll=G.fixedRoll('egg',k), boost=+(i-wait.length<(+pen.bx||0));
           if(!special.next){special.next=i+1;special.k=k}
           // sp=2 is the current game's shiny-parent rate.
           if(!special.shiny&&roll<odds[2+boost])special.shiny=i+1;
         }
       }
+      let twin=null;
       for(let i=0;i<500;i++){
         const k=next+i,queued=i<wait.length;
-        const p=queued||reason?null:parents[Math.floor(G.fixedRoll('egg',k,1)*parents.length)];
-        const spike=!!p?.canSpike&&G.fixedRoll('egg',k,2)<sp.rate;
+        const second=!!twin;
+        const p=twin||(queued||reason?null:parents[Math.floor(G.fixedRoll('egg',k,1)*parents.length)]);
+        const spike=!second&&!!p?.canSpike&&G.fixedRoll('egg',k,2)<sp.rate;
         const roll=G.fixedRoll('egg',k),rs=ratesFor(p?.reg||reg);
         const actual=existing.find(e=>e.k===k);
-        rows.push({k,parent:p,queued,spike,hits:rs.map(r=>roll<r),confirmed:actual?.so==null?actual?.shiny:actual.so===1});
+        const eggId=p&&(spike?sp.form:cfg.LAYS?.[p.id]??ns.FORMS?.eggOf?.(p.id)??G.famHead?.(p.id));
+        const locked=!!eggId&&cfg.SHINY_LOCK?.includes(eggId);
+        twin=!second&&p&&!cfg.ONE_ONLY?.includes(eggId)&&two>0&&G.fixedRoll('two',k)*100<two*100?p:null;
+        rows.push({k,parent:p,queued,spike,second,locked,hits:rs.map(r=>!locked&&roll<r),confirmed:actual?.so==null?actual?.shiny:actual.so===1});
       }
-      return {ok:true,next,start,rates,rows,parents,reason,special,queued:wait.length,
+      return {ok:true,next,start,sd,support,rates,rows,parents,reason,special,queued:wait.length,
         mixed:byRegion.size>1&&[...byRegion.values()].some(a=>a.some((r,i)=>r!==rates[i])),
         fed:+pen.bx||0,stock:G.itemCount(cfg.SHINY_BERRY||'belue-berry')};
     }));

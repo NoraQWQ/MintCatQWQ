@@ -127,7 +127,7 @@
   $('download').onclick=()=>run(async()=>{
     const bytes=await fetchZip();
     const link=document.createElement('a');
-    link.download=info.zipPath;link.href=URL.createObjectURL(new Blob([bytes],{type:'application/zip'}));
+    link.download='薄荷猫QWQ-v'+info.version+'.zip';link.href=URL.createObjectURL(new Blob([bytes],{type:'application/zip'}));
     link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000);
     progress('校验通过，已发起 ZIP 下载。解压后重新加载扩展并刷新游戏页。');
   });

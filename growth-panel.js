@@ -5,11 +5,23 @@
   <div class="pcp-body pcp-growth" id="pcp-eggs" hidden>
     <div class="pg-scroll">
       <div class="pg-line">
-        <b>从下一枚起 500 枚</b>
+        <button type="button" id="pg-eggs-tab" aria-pressed="true">蛋闪预测</button>
+        <button type="button" id="pg-support-tab" aria-pressed="false">辅助精灵</button>
         <button type="button" id="pg-egg-refresh">刷新</button>
       </div>
       <div id="pg-egg-status" class="pg-note" role="status"></div>
-      <div id="pg-egg-body"></div>
+      <div id="pg-eggs-view">
+        <div class="pg-line"><b id="pg-egg-live"></b><button id="pg-egg-auto" type="button">自动识别</button></div>
+        <div class="mc-rates" id="pg-egg-rate" aria-label="百变怪蛋闪倍率"></div>
+        <div id="pg-egg-body"></div>
+      </div>
+      <div id="pg-support-view" hidden>
+        <div id="pg-support-now" class="pg-note"></div>
+        <div id="pg-support-groups" class="mc-groups"></div>
+        <div id="pg-support-rank" class="mc-rates"></div>
+        <div class="mc-support-bar"><div id="pg-support-mode" class="mc-switch"></div><output id="pg-support-label" aria-live="polite"></output></div>
+        <div id="pg-support-body"></div>
+      </div>
     </div>
   </div>
   <div class="pcp-body pcp-growth" id="pcp-tower" hidden>
@@ -63,12 +75,198 @@
     let eggSeq = 0, twSeq = 0, trainSeq = 0, eggSignature, twSignature, data, timer, owner, snapshot, twPoolQuery = '', twLastData = null, twCloudOnline = null;
     const identity = s => s ? JSON.stringify([s.trainer?.id,s.trainer?.since]) : '';
     const signature = s => JSON.stringify([identity(s),s?.pension?.laid,s?.pension?.bx,s?.items?.['belue-berry'],
-      s?.pension?.eggs?.map(e=>[e.id,e.k,e.so,e.shiny]),s?.pension?.mons?.map(m=>[m.mon?.uid,m.mon?.id,m.mon?.shiny,m.mon?.reg]),
+      s?.pension?.eggs?.map(e=>[e.id,e.k,e.so,e.shiny]),s?.pension?.mons?.map(m=>[m.mon?.uid,m.mon?.id,m.mon?.shiny,m.mon?.reg,m.mon?.rank,m.sup]),s?.pension?.pts,s?.pension?.open,s?.adv?.badges,s?.adv?.unlocked,
       s?.stats?.hatched,s?.adv?.chapter,s?.travel?.to,s?.pension?.wait,s?.dex?.[17201]]);
     const towerSig = s => JSON.stringify([identity(s),s?.tower?.eggs,s?.tower?.best,s?.tower?.paid,s?.tower?.top,
       s?.adv?.badges?.length,s?.travel?.to,Object.keys(s?.dex||{}).length,
       (s?.mons||[]).filter(m=>m?.shiny).length]);
+    const stages=['0','Ⅰ','Ⅱ','Ⅲ','Ⅳ','Ⅴ','Ⅵ'];
+    let nurseryPage='eggs',sdIndex=-1,supportGroup=0,compareRanks=true,focusRank=5,polish=false,eggData=null,eggOwner='';
+    const tabs=['蛋与孵化','树果','经验','糖果与金钱','晶洞','幻兽','基拉祈','最优搭配'];
+    const geodeNames=['常见','少见','稀有','传说','至尊'];
+    function selectBar(node,labels,selected,change){
+      const buttons=labels.map((name,i)=>{
+        const b=document.createElement('button');b.type='button';b.textContent=name;
+        b.setAttribute('aria-pressed',String(i===selected));b.onclick=()=>change(i);
+        return b;
+      });
+      node.replaceChildren(...buttons);
+    }
+    function nurseryTabs(){
+      const eggs=nurseryPage==='eggs';
+      $('eggs-view').hidden=!eggs;$('support-view').hidden=eggs;
+      for(const key of ['eggs','support'])$(key+'-tab').setAttribute('aria-pressed',String(nurseryPage===key));
+      if(!eggs&&eggData)renderSupports(eggData.support);
+    }
+    function resetNursery(){
+      eggData=null;sdIndex=-1;eggOwner='';supportGroup=0;focusRank=5;polish=false;
+      for(const id of ['egg-rate','egg-live','support-body','support-groups','support-now','support-rank'])$(id).replaceChildren();
+    }
+    for(const key of ['eggs','support'])$(key+'-tab').onclick=()=>{
+      nurseryPage=key;nurseryTabs();if(!eggData)loadEggs();
+    };
+    $('egg-auto').onclick=()=>{sdIndex=-1;loadEggs()};
+    function showMultiplier(d){
+      const a=d.support,tag=a.eggRank==null?(a.hasDitto?'普通百变怪':'未放百变怪'):'异色百变怪 '+stages[a.eggRank]+' 阶';
+      $('egg-live').textContent=tag+' · 实际 ×'+a.auto+(sdIndex<0?' · 自动跟随':' · 试算 ×'+d.sd);
+      $('egg-auto').setAttribute('aria-pressed',String(sdIndex<0));
+      selectBar($('egg-rate'),a.tiers.map(v=>'×'+v),a.tiers.indexOf(d.sd),i=>{sdIndex=i;loadEggs()});
+      [...$('egg-rate').children].forEach((b,i)=>b.title=i?'异色 '+stages[i-1]+' 阶'+(i===7?' · Ⅴ阶＋比克提尼':''):'普通或无加成');
+    }
+    function renderSupports(a){
+      const {S,names,items,open}=a,rank=focusRank,series=fn=>stages.map((_,i)=>fn(i));
+      const digits=n=>+n.toFixed(5),per=n=>digits(n*100)+'%',hrs=n=>mins(n*60),
+        mins=n=>[n>=60?Math.floor(n/60)+'时':'',n%60?n%60+'分':''].join(''),
+        money=n=>n.toLocaleString('zh-CN'),who=ids=>ids.map(id=>names[id]+(!open[id]?'⁎':'')).join(' ');
+      const groups=$('support-groups'),rankBar=$('support-rank'),out=$('support-body');
+      selectBar(groups,tabs,supportGroup,i=>{supportGroup=i;renderSupports(a)});
+      selectBar(rankBar,stages.map(x=>x+'阶'),rank,i=>{focusRank=i;renderSupports(a)});
+      const local=name=>typeof chrome!=='undefined'&&chrome.runtime?.getURL?chrome.runtime.getURL('icons/'+name+'.png'):'icons/'+name+'.png';
+      const icons=new Map();
+      const chip=(label,html,kind='')=>'<button type="button" class="mc-chip '+kind+'" data-mc-label="'+esc(label)+'" aria-label="'+esc(label)+'" title="'+esc(label)+'">'+html+'</button>';
+      const monIcon=(id,shiny=false,name=names[id])=>chip((shiny?'异色':'')+name,iconImg(Number(id),'mc-inline',shiny)+(shiny?'<i>★</i>':''),'mc-mon');
+      function itemIcon(key,name,asset){
+        const src=asset?local(asset):'/assets/'+(['berry-oran','berry-pecha','berry-sitrus'].includes(key)?'ui':'items')+'/'+encodeURIComponent(key)+'.png';
+        return chip(name,'<img loading="lazy" width="24" height="24" src="'+esc(src)+'" alt="'+esc(name)+'">','mc-object');
+      }
+      for(const [id,name] of Object.entries(names))if(id!=='765')icons.set(name,monIcon(id));
+      icons.set('异色百变怪',monIcon(132,true));
+      for(const x of a.xp){
+        icons.set((x.shiny?'★':'')+x.name,monIcon(x.id,x.shiny,x.name));
+      }
+      for(const [k,name] of Object.entries(items))if(name&&name!==k)icons.set(name,itemIcon(k,name,k==='rare-candy'?k:null));
+      for(const [name,asset] of [['金钱','coin-case'],['异色蛋','mystery-egg'],['晶洞','geode-common']])icons.set(name,itemIcon('',name,asset));
+      icons.set('经验糖果',itemIcon('exp-candy-'+S.candy.size[rank],'经验糖果'));
+      for(const [i,name] of geodeNames.entries()){
+        const label=name+'晶洞';
+        icons.set(label,itemIcon('',label,'geode-'+['common','uncommon','rare','legendary','mega'][i]));
+      }
+      const keys=[...icons.keys()].filter(Boolean).sort((x,y)=>y.length-x.length);
+      function rich(text){
+        text=String(text);
+        let out='',start=0;
+        for(let i=0;i<text.length;){
+          const found=keys.find(x=>text.startsWith(x,i));
+          if(!found){i++;continue}
+          out+=esc(text.slice(start,i))+icons.get(found);
+          i+=found.length;start=i;
+        }
+        return out+esc(text.slice(start));
+      }
+      const mode=$('support-mode');
+      selectBar(mode,['只看本阶','对比全阶'],+compareRanks,i=>{compareRanks=!!i;renderSupports(a)});
+      mode.hidden=supportGroup===7;
+      $('support-label').textContent='轻点图标查看名称';
+      $('support-view').onclick=e=>{
+        const chip=e.target.closest('[data-mc-label]');
+        if(!chip)return;
+        $('support-label').textContent=chip.dataset.mcLabel;
+        for(const btn of $('support-view').querySelectorAll('.mc-chip[aria-pressed]'))btn.removeAttribute('aria-pressed');
+        chip.setAttribute('aria-pressed','true');
+        const cell=chip.closest('td,th,.mc-pair,.mc-lead,.pg-note');
+        if(cell){
+          $('support-view').querySelector('.mc-caption')?.remove();
+          const tag=document.createElement('span');tag.className='mc-caption';tag.textContent=chip.dataset.mcLabel;chip.after(tag);
+        }
+      };
+      $('support-now').innerHTML='辅助位 '+a.active.length+' / '+a.slots+'　'+(a.active.map(x=>monIcon(x.id,x.shiny,x.name)+(typeof S[x.key]?.v==='object'||x.key==='wish'?' '+stages[x.rank]+'阶':'')).join(' ＋ ')||'暂无辅助精灵');
+      let title=tabs[supportGroup],note='',rows=[],lead='',after='',extra='';
+      const row=(label,values)=>rows.push([label,values]),v=(k,format,label)=>row(who(S[k].mons)+' · '+label,S[k].v.map(format));
+      const xpNames={bug:'虫',grass:'草',poison:'毒',fighting:'格斗',psychic:'超能',steel:'钢',fairy:'妖精',normal:'一般',dragon:'龙',water:'水',ice:'冰',flying:'飞行',rock:'岩石',fire:'火',ground:'地面',ghost:'幽灵',dark:'恶',electric:'电'};
+      switch(supportGroup){
+        case 0:
+          v('eggs',n=>'×'+n,'异色百变怪 · 蛋闪');
+          v('hatch',mins,'孵化用时');row('同组 · 双蛋率',S.hatch.two.map(n=>n+'%'));
+          v('level',n=>'Lv.'+n,'出生等级');
+          lead='冲蛋闪用异色百变怪＋比克提尼。想多出蛋可换成吉利蛋组，双蛋会占两个序号。';
+          note='普通百变怪为 ×1。表中 0 阶指未升阶的异色百变怪。自然最高 Ⅴ 阶，Ⅵ 阶需要比克提尼。';break;
+        case 1:
+          v('juice',n=>'+'+per(n),'果汁时间加成');
+          v('find',mins,'随机树果间隔');
+          row('常见／少见／稀有（%）',S.find.odds.map(x=>x.join('/')));
+          row('其中异色果机会',S.find.shiny.map(x=>x+'%'));
+          for(const [item,values] of Object.entries(S.seek.v)){
+            const ids=S.seek.mons.filter(id=>S.seek.of[id]===item);
+            row(who(ids)+' · '+items[item],values.map(mins));
+          }
+          lead='定向找果可配梦幻。果汁每 '+S.juice.every+' 分钟攒 1 份，上限 '+S.juice.max+' 份。';
+          note='异色果从常见档中分出，需已解锁。时间按每只辅助单独计算。';break;
+        case 2:
+          v('xp',n=>'+'+per(n),'全部寄养精灵');
+          for(const id of S.typexp.mons)row(who([id])+' · '+S.typexp.of[id].map(x=>xpNames[x]).join('/'),S.typexp.v.map(n=>'+'+per(n)));
+          lead='每 '+a.minutes+' 分钟结算一次。异色寄养精灵基础 ×'+a.xpMult+'，同类经验加成相加。';
+          note='当前寄养　'+(a.xp.map(x=>(x.shiny?'★':'')+x.name+' ×'+digits(x.rate)).join(' · ')||'暂无')+'。每只寄养精灵按自身属性计算。';break;
+        case 3:
+          v('sweet',hrs,'神奇糖果间隔');
+          v('candy',(n,i)=>mins(n)+'·'+({m:'中',xl:'XL',big:'特大'}[S.candy.size[i]]),'经验糖果间隔与规格');
+          v('money',money,'每小时金钱');
+          lead='同一来源可用梦幻复制。经验糖果同时看规格和间隔，金钱每 '+S.money.every+' 分钟结算。';break;
+        case 4:
+          v('geode',hrs,'每个晶洞间隔');row('前两次逐级升级率',S.geode.up.map(per));
+          geodeNames.forEach((name,j)=>row('每次带回 · '+name+'晶洞',series(i=>per(a.geodes[i][+polish][j]))));
+          row('每 24 时预计至尊数',series(i=>digits(24/S.geode.v[i]*a.geodes[i][+polish][4])));
+          row('基拉祈 · 每次许愿',series(i=>{const g=a.gifts[i].geode;return g?geodeNames[g.t]+'晶洞 '+per(g.p):'0%'}));
+          lead=(a.geodeOpen?'已解锁森林徽章':'尚缺森林徽章，采矿表展示解锁后的概率')+'。'+(a.mega?'当前最高至尊。':'当前最高传说。');
+          note='每档均为最终概率。前两次按等阶独立判定，稀有升传说 '+per(S.geode.top[0])+'，传说升至尊 '+per(S.geode.top[1])+'。蒂安希只把常见升至少见、少见升至稀有。基拉祈单独抽取，一次只给 1 个。';
+          extra='<div id="pg-polish" class="mc-switch"></div>';break;
+        case 5:
+          row('梦幻 · 复制可叠加效果',series(()=>'×2'));row('时拉比 · 离线时长上限',series(()=>'+'+S.away.v+'时'));
+          row('比克提尼 · 另一只等阶',series(()=>'+1阶'));row('蒂安希 · 晶洞品质',series(()=>'+1档'));
+          v('spare',mins,'自动喂果间隔');row('谢米 · 最高树果档',S.spare.gives.map(x=>'第'+x+'档'));
+          row('基拉祈 · 每次许愿间隔',series(()=>S.wish.v+'时'));
+          lead='梦幻可复制找果、糖果、金钱、晶洞与经验。蒂安希需要采矿辅助，谢米需要百变怪，基拉祈可配比克提尼。';
+          note='一般辅助放入后锁定 '+a.hold+' 小时。比克提尼不能提升普通百变怪。';break;
+        case 6:{
+          const names2={money:'金钱',geode:'晶洞',hatch:'全部蛋立即孵化',levels:'全体寄养升级',egg:'异色蛋'};
+          for(const k of Object.keys(S.wish.gifts))row(names2[k]||items[k],series(i=>{
+            const g=a.gifts[i][k];if(!g)return '—';
+            return (k==='geode'?geodeNames[g.t]+'晶洞×1':money(g.n))+' · '+per(g.p);
+          }));
+          lead='每 '+S.wish.v+' 小时抽一份。'+stages[rank]+' 阶抽到晶洞的概率 '+per(a.gifts[rank].geode?.p||0)+'。';
+          note='数量与概率按当前可用奖池计算，— 表示该档或本存档尚不可得。晶洞数字表示品级，森林徽章解锁后 Ⅱ 至 Ⅵ 阶均占 5%。';break;
+        }
+        case 7:{
+          const r=Math.min(5,rank),u=r+1,g=S.geode;
+          function best(a,b){return b>a?'比克提尼':'梦幻'}
+          const candy=i=>a.candyXP[i]*60/S.candy.v[i],sweet=i=>24/S.sweet.v[i];
+          const pair=(label,body)=>'<div class="mc-pair"><b>'+rich(label)+'</b><span>'+rich(body)+'</span></div>';
+          const combos=[
+            ['蛋闪率最高','异色百变怪＋比克提尼，×'+S.eggs.v[u]+'。'],
+            ['持续孵蛋','百变怪＋吉利蛋组，孵化 '+mins(S.hatch.v[r])+'，双蛋 '+S.hatch.two[r]+'%。只清已有蛋可用吉利蛋组＋比克提尼。'],
+            ['出生等级','百变怪＋大奶罐组，出生 Lv.'+S.level.v[r]+'。自动喂果用百变怪＋谢米。'],
+            ['果汁与离线','热带龙组＋比克提尼，果汁加成 '+per(S.juice.v[u])+'。长时间离线可用时拉比配合寄养或收集。'],
+            ['随机找果','蛇纹熊组＋梦幻，每 '+mins(S.find.v[r])+' 取两份。定向找果用目标精灵＋梦幻。'],
+            ['寄养经验','差不多娃娃＋梦幻，全体加成 '+per(2*S.xp.v[r])+'。单一属性用对应属性组＋梦幻，加成 '+per(2*S.typexp.v[r])+'。'],
+            ['金钱','喵喵组＋梦幻，每小时 '+money(S.money.v[r]*2)+'。'],
+            ['神奇糖果','大舌头组＋'+best(2*sweet(r),sweet(u))+'，预计每天 '+digits(Math.max(2*sweet(r),sweet(u)))+' 颗。'],
+            ['经验糖果','绵绵泡芙组＋'+best(2*candy(r),candy(u))+'，每小时约 '+money(Math.round(Math.max(2*candy(r),candy(u))))+' 经验。已计入规格与间隔。'],
+            ['采矿数量','地鼠组＋梦幻，每 '+hrs(g.v[r])+' 两个。想减少低品级可配蒂安希。'],
+          ];
+          for(const [item,times] of Object.entries(S.seek.v)){
+            const found=S.seek.mons.filter(id=>S.seek.of[id]===item);
+            const x=2880/times[r],y=1440/times[u];
+            combos.push([items[item],who(found)+'＋'+best(x,y)+'，每天约 '+digits(Math.max(x,y))+' 颗。']);
+          }
+          for(const id of S.typexp.mons)combos.push([S.typexp.of[id].map(k=>xpNames[k]).join('/')+'经验',who([id])+'＋梦幻，加成 '+per(2*S.typexp.v[r])+'。']);
+          const supreme=[['梦幻',48/g.v[r]*a.geodes[r][0][4]],['比克提尼',24/g.v[u]*a.geodes[u][0][4]]].sort((x,y)=>y[1]-x[1]);
+          combos.push(['至尊期望',a.mega?'地鼠组＋'+supreme[0][0]+'，预计 '+digits(supreme[0][1])+' 个／天。配'+supreme[1][0]+' 为 '+digits(supreme[1][1])+' 个／天。':'当前未开放至尊晶洞。'],
+            ['综合许愿','基拉祈＋比克提尼，按 '+stages[u]+' 阶抽取。偏重晶洞时可用基拉祈＋地鼠组，同时获得许愿与采矿收益。']);
+          lead='按两个辅助位、基础 '+stages[r]+' 阶且队员已解锁比较。梦幻可由同等阶、可叠加的同类辅助替代。';
+          after=combos.map(x=>pair(...x)).join('');
+          note='Ⅵ 阶只用于比克提尼提升后的数值。各目标分开比较，采矿按持续工作 24 小时折算，未计锁定或离线中断。';break;
+        }
+      }
+      const cell=(tag,text,i)=>!compareRanks&&i!==rank?'':'<'+tag+(i===rank?' class="mc-focus"':'')+'>'+rich(text)+'</'+tag+'>';
+      const table=rows.length?'<div class="mc-grid-wrap'+(compareRanks?'':' mc-solo')+'"><table class="mc-grid"><thead><tr><th>精灵与效果</th>'+stages.map((x,i)=>cell('th',x+'阶',i)).join('')+'</tr></thead><tbody>'+
+        rows.map(([label,values])=>'<tr><th>'+rich(label)+'</th>'+values.map((s,i)=>cell('td',s,i)).join('')+'</tr>').join('')+'</tbody></table></div>':'';
+      out.innerHTML='<div class="mc-lead"><b>'+esc(title)+'</b>　'+rich(lead)+'</div>'+extra+table+after+'<p class="pg-note">'+rich(note)+'</p>'+
+        (rows.some(([l])=>l.includes('⁎'))?'<small>⁎ 当前存档或版本尚不可用。</small>':'');
+      if($('polish'))selectBar($('polish'),['标准采矿','品质提升 +1'],+polish,i=>{polish=!!i;renderSupports(a)});
+      const wrap=out.querySelector('.mc-grid-wrap'),focus=out.querySelector('thead .mc-focus');
+      if(wrap&&focus&&focus.offsetLeft+focus.offsetWidth>wrap.clientWidth)wrap.scrollLeft=Math.max(0,focus.offsetLeft+focus.offsetWidth-wrap.clientWidth+4);
+    }
     function clear() {
+      resetNursery();
       squad.clear();
       ++eggSeq; ++twSeq; ++trainSeq;
       data = snapshot = eggSignature = twSignature = twLastData = owner = null;
@@ -92,9 +290,10 @@
       return res;
     }
     function showEggs(d) {
+      eggData=d;showMultiplier(d);nurseryTabs();
       const {rows,rates,next,special:s} = d;
       const parent=p=>p?('第 '+(p.position||'?')+' 位 '+(p.shiny?'★':'')+p.name):'—';
-      $('egg-status').textContent='下一枚 k='+next+' · 靛莓果 '+d.stock+' 颗 · 剩余果效 '+d.fed+' 枚'+
+      $('egg-status').textContent='未来 500 枚 · 下一枚 k='+next+' · 靛莓果 '+d.stock+' 颗 · 剩余果效 '+d.fed+' 枚'+
         (d.queued?' · '+d.queued+' 枚待入栏先占序号，入栏后请复核':'')+(d.reason?' · '+d.reason+'，下表仅试算闪光':'');
       const position=n=>n?'第 '+n.toLocaleString()+' 颗蛋':'未来 '+s.limit?.toLocaleString()+' 颗内未命中';
       const tip=s.reason||('刺刺耳皮丘 · '+position(s.next));
@@ -105,7 +304,7 @@
         return '<div><span>'+v+'</span><b>'+hits.length+' 闪</b><small>'+(hits.length?'首闪第 '+(hits[0].k-next+1)+' 枚':'本段未中')+'</small></div>';
       }).join('');
       const html=rows.map((r,i)=>'<tr'+(r.spike?' class="pg-spike"':i?'':' class="pg-now"')+'><th>'+(i+1)+'<small>k='+r.k+'</small></th><td>'+
-        esc(r.queued?'排队蛋':parent(r.parent))+(r.spike?'<b> 刺刺耳</b>':'')+'</td>'+
+        esc(r.queued?'排队蛋':parent(r.parent))+(r.spike?'<b> 刺刺耳</b>':r.second?'<b> 双蛋②</b>':r.locked?' · 锁闪':'')+'</td>'+
         r.hits.map(hit=>hit?'<td class="pg-hit">★ 闪</td>':'<td>普</td>').join('')+'</tr>').join('');
       $('egg-body').innerHTML='<div class="pg-pick"><b>'+iconImg(25,'mc-inline',false)+'固定皮卡丘亲代 · 关都</b><strong>'+iconImg(17201,'mc-inline',false)+esc(tip)+'</strong>'+
         (s.reason?'':'<strong>'+iconImg(17201,'mc-inline',true)+'闪光刺刺耳皮丘 · '+position(s.shiny)+'</strong><span>闪光目标按闪光皮卡丘亲代计算</span><small>从下颗蛋起算，含排队占位，仅计已有果效。无需放亲本即可试算，实际产蛋仍需满足游戏条件。</small>')+
@@ -115,14 +314,15 @@
     }
     async function loadEggs() {
       const id = ++eggSeq, save = readSave(), sig = signature(save);
+      if(eggOwner!==identity(save)){resetNursery();eggOwner=identity(save)}
       eggSignature = sig;
       $('egg-body').replaceChildren();
       try {
         $('egg-status').textContent = '正在读取培育屋…';
-        const result = await query('eggs',save,{});
+        const result = await query('eggs',save,{tier:sdIndex});
         if (id!==eggSeq || identity(readSave())!==identity(save)) return;
         showEggs(result);
-      } catch (e) { if (id===eggSeq) $('egg-status').textContent = e.message; }
+      } catch (e) { if (id===eggSeq){resetNursery();$('egg-status').textContent = e.message;} }
     }
     $('egg-refresh').onclick = loadEggs;
 

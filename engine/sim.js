@@ -288,6 +288,81 @@
     ch.port1.onmessage=()=>{ch.port1.close();ch.port2.close();resolve()};
     ch.port2.postMessage(0);
   });
+  // One successful catch requires all four independent shakes to pass.
+  // The preview reads the counter before the offline copy starts its run.
+  function bossForecast(ns,save,dedicated=false){
+    const {Game:G,CONFIG:C,Adventure:A,LegendZones:L,MegaRaid:M,Raids:R}=ns;
+    if(save.adv?.tower&&!dedicated)return null;
+    if(!/bosscatch/.test(String(A.tryCapture)) || typeof G.fixedRoll!=='function')
+      return {error:'当前客户端没有可核对的首领捕获序列。'};
+    const start=Number(save.bossN??0);
+    if(!Number.isSafeInteger(start)||start<0||start>Number.MAX_SAFE_INTEGER-20000)
+      return {error:'无法读取首领投球计数，已暂停节点预测。'};
+    const zone=save.adv?.zone,event=save.adv?.event,raid=event?.raid?event:null;
+    const id=zone?.foe??zone?.id, spec=zone&&L?.get?.(zone.id);
+    const gold=C.BUFF_BERRIES['golden-razz-berry'].mult;
+    const daily=C.RAID.CATCH, rare=C.ELITE.CHROMA.CATCH, wb=C.WORLDBOSS.CATCH;
+    const normal=C.LEGENDARY_CAPTURE_RATE/255;
+    const extra=(tries,p)=>p?Math.max(0,tries-p.FROM+1)*p.STEP:0;
+    const choices=[];
+    function add(label,rate,fruit){
+      if(Number.isFinite(rate)&&rate>0)choices.push({label,rate,fruit:fruit?rate*gold:rate});
+    }
+    add('阿尔宙斯',wb,false);
+    add('异色神兽',rare,false);
+    add('超级团体战（普／异）',rare,false);
+    add('每日异色',daily,true);
+    add('普通神兽',normal,true);
+    add('游走神兽',C.ROAMING?.CATCH,true);
+    let target=null;
+    if(save.adv?.battle?.roam){
+      const master=G.itemCount('master-ball')>0;
+      target={label:'游走神兽',rate:master?1:C.ROAMING.CATCH,fruit:!master,master};
+    }else if(raid){
+      const pity=R.pity(raid.reg,raid.date);
+      target={label:'每日异色',rate:daily,fruit:true,guaranteed:Math.max(1,C.RAID.PITY-pity)};
+    }else if(zone&&!zone.riddle&&(!zone.elite||zone.chroma||zone.mcap)){
+      if(spec?.wb)target={label:'阿尔宙斯',rate:wb};
+      else if(zone.mcap||spec?.mega||M?.isBoss?.(id)){
+        const shiny=!!zone.chroma;
+        const tries=+(save.elite?.[zone.id]?.[shiny?'cx':'mc']?.tries||0);
+        target={label:shiny?'超级异色':'超级普通',rate:M.odds(zone.id,shiny),base:rare,tries,pity:C.MEGA_RAID.PITY};
+      }else if(zone.chroma)target={label:'异色神兽',rate:rare};
+      else if(spec&&(G.DEX[id]?.legendary||G.DEX[id]?.mythical)){
+        const tries=+(save.legTries?.[id]||0),base=save.adv.battle?.zone&&save.adv.battle.rate!=null?save.adv.battle.rate/255:normal;
+        target={label:'普通神兽',rate:Math.min(C.CAPTURE_MAX,base+extra(tries,C.LEGEND_PITY)),fruit:true,tries,base,pity:C.LEGEND_PITY};
+      }
+    }
+    if(target)target.name=G.DEX[save.adv?.battle?.roam?save.adv.battle.enemies?.[0]?.id:(raid?.id||id)]?.name||target.label;
+    const rows=[],hits={};
+    for(let step=1;step<=20000;step++){
+      const k=start+step;
+      let max=0;
+      for(let j=0;j<4;j++)max=Math.max(max,G.fixedRoll('bosscatch',k,j));
+      const ok=p=>max<Math.pow(p,.25);
+      const free=[],berry=[];
+      for(const v of choices){
+        if(ok(v.rate))free.push(v.label);
+        else if(ok(v.fruit))berry.push(v.label);
+      }
+      const current=target&&(target.guaranteed===1||ok(target.rate)?1:target.fruit&&ok(target.rate*gold)?2:0);
+      if(target){
+        // Only repeated throws against this boss can advance this pity.
+        let prob=target.pity?Math.min(target.fruit?C.CAPTURE_MAX:1,target.base+extra(target.tries+step-1,target.pity)):target.rate;
+        if(step===1)prob=target.rate;
+        if(!hits.free&&(step>=target.guaranteed||ok(prob)))hits.free=step;
+        if(!hits.gold&&(step>=target.guaranteed||ok(prob*(target.fruit?gold:1))))hits.gold=step;
+        if(!hits.swap&&current)hits.swap={step,berry:current===2};
+      }
+      if((free.length||berry.length||current)&&(rows.length<32||!rows.some(r=>r.free.includes('阿尔宙斯'))&&free.includes('阿尔宙斯')||!rows.some(r=>r.current)&&current))
+        rows.push({step,k,free,berry,current,min:Math.pow(max,4)});
+      if(rows.length>=32&&rows.some(x=>x.free.includes('阿尔宙斯'))&&(!target||hits.free&&hits.swap))break;
+
+    }
+    const active=save.buffs?.capture;
+    const roamers=(C.ROAMING?.GROUPS||[]).flatMap(g=>g.ids).filter(k=>ns.Roaming?.free(k)).map(k=>G.DEX[k]?.name).filter(Boolean);
+    return {start,rows,choices,target,hits,gold,roamers,master:G.itemCount('master-ball'),active:active?.key==='golden-razz-berry'&&active.until>save.lastTick?active.until:0};
+  }
   async function simulate(api,rules,raw,fast,progress=()=>{},cancel=()=>false){
     const s=JSON.parse(raw),tick=Number(s.lastTick);
     if(!s.adv||!s.trainer||!Number.isSafeInteger(tick)||tick<=0)throw Error('存档缺少训练家或有效的最后保存时间。');
@@ -375,7 +450,7 @@
           const report=raid?sum.raid:sum.legend;
           const captured=list.slice(k).find(c=>Number(c.id)===targetId&&(!shiny||c.shiny));
           const here=raid?G.S.adv?.event?.raid:G.S.adv?.zone;
-          activity.balls=Math.max(0,(G.S.stats?.throws||0)-activity.fromThrows);
+          activity.balls=Number.isSafeInteger(G.S.bossN)?Math.max(0,G.S.bossN-(s.bossN||0)):Math.max(0,(G.S.stats?.throws||0)-activity.fromThrows);
           if(report?.caught||captured||activity.blocked||report?.over||!here||adv.done){
             activity.caught=!!(report?.caught||captured)&&!activity.blocked;
             activity.shiny=!!(captured?.shiny??report?.shiny??activity.shiny);
@@ -410,5 +485,5 @@
       zones:zones.slice(0,3),steps:sum.steps||0,battles:sum.battles||0,captures:k,
       fled:sum.shinyFled||0,full:sum.shinyFull||0,money:adv.done?sum.money:null};
   }
-  root.PCPOffline={simulate};
+  root.PCPOffline={simulate,bossForecast};
 })(globalThis);

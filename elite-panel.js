@@ -7,7 +7,7 @@
   };
   const html = `
     <div class="el-scroll">
-      <div class="el-reference">原模拟站 · <span>https://ranni0225.github.io/some-random-bugs/</span></div>
+      <div class="el-reference">游戏战斗引擎 · 每次模拟前核对版本</div>
       <fieldset id="pcp-el-config" disabled>
         <div class="el-row el-top">
           <select id="pcp-el-mode" aria-label="模拟模式"></select>
@@ -19,6 +19,10 @@
         <div id="pcp-el-style" class="mint-grid" aria-label="配队偏好" hidden>
           <button type="button" data-speed="0" aria-pressed="true">稳定</button>
           <button type="button" data-speed="1" aria-pressed="false">速杀</button>
+        </div>
+        <div class="mint-grid" id="pcp-el-scope" aria-label="模拟范围">
+          <button type="button" data-all="0" aria-pressed="true">当前难度</button>
+          <button type="button" data-all="1" aria-pressed="false">全档规划</button>
         </div>
         <div id="pcp-el-hint" class="el-note"></div>
         <div class="el-row el-filters">
@@ -43,9 +47,8 @@
       </div>
       <div id="pcp-el-status" role="status" aria-live="polite"></div>
       <div id="pcp-el-result"></div>
-      <div class="el-note el-source">内置 Ranni 战斗引擎 · Shiao Quranni0225<br>本机配队与复测，仓库和候选名单不上传。</div>
-    </div>
-    <iframe id="pcp-el-frame" class="pcp-el-frame" title="精英本地引擎" tabindex="-1" aria-hidden="true" referrerpolicy="no-referrer" src="about:blank"></iframe>`;
+      <div class="el-note el-source">游戏引擎实测 · 原界面参考 Shiao Quranni0225<br>本机配队与复测，仓库和候选名单不上传。</div>
+    </div>`;
 
   function mount({readSave, bootEngine, call, esc, iconImg, regions}) {
     const boxApi = root.PCPEliteBox;
@@ -53,9 +56,9 @@
     const mode = () => $('mode').value;
     const value = name => $(name)?.value || '';
     const climb = () => mode() === 'tower' && value('sub') === 'climb';
-    const client = root.PCPElite.createEliteClient(message => status(message));
+
     let catalog, box, busy = false, assembling = false, pointer = 19000, generation = 0, owner = '', tier = 0;
-    let speedFarm=false,dailyTicket=0;
+    let allTiers=false,speedFarm=false,dailyTicket=0;
     let excluded = new Set(), limit = 60, copyText = '';
     const ownerOf = save => save ? JSON.stringify([save.trainer?.id, save.trainer?.since]) : '';
     function status(message, bad = false) {
@@ -121,7 +124,8 @@
       }).join('');
     }
     function fields(keep = false) {
-      $('style').hidden=!['legend_elite','world_boss','mega_raid'].includes(mode());
+      $('scope').hidden=!['legend_elite','mega_raid'].includes(mode());
+      $('style').hidden=!['league_elite','legend_elite','world_boss','mega_raid'].includes(mode());
       const prev = key => keep ? value(key) : '';
       const list = catalog || {};
       const types = Object.entries(list.typeNames || {});
@@ -210,11 +214,21 @@
       for(const el of $('style').children)el.setAttribute('aria-pressed',String(el===b));
       changed();
     };
+    $('scope').onclick=e=>{
+      const b=e.target.closest('[data-all]');
+      if(!b||busy)return;
+      allTiers=b.dataset.all==='1';
+      for(const el of $('scope').children)el.setAttribute('aria-pressed',String(el===b));
+      changed();
+    };
     function target() {
       const base = {mode:mode(),speedFarm, runs:Number(value('runs'))};
       switch (base.mode) {
         case 'legend_elite': case 'mega_raid':
-          return value('boss') && {...base, boss:value('boss'), tier};
+          {
+            const chosen=fights().find(x=>x.key===value('boss'));
+            return chosen&&{...base,boss:chosen.key,tier,all:allTiers,chroma:!!chosen.chroma,drive:!!chosen.drive};
+          }
         case 'league_elite':
           return value('region') && {...base, region:value('region'), tier};
         case 'world_boss': return catalog?.hasArceusBattle && base;
@@ -652,7 +666,7 @@
           if (Number.isFinite(rate)) metrics.push(key + ' 达标 ' + pct(rate));
         }
         if (climb()) explanation = '全盒共 ' + stats.fullBoxCount + ' 只入塔。' +
-          (stats.bannedCount ? '仅列出需要禁招的 ' + stats.bannedCount + ' 只。' : '无需禁招，展示前排成员。');
+          (stats.bannedCount ? '仅列出需要禁招的 ' + stats.bannedCount + ' 只。' : '沿用现有禁招，展示前排成员。');
       } else if (request.mode === 'bloc') {
         primary = '平均 ' + stats.avgProgressSteps.toFixed(2) + ' 档';
         metrics.push('平均总伤 ' + Math.round(stats.avgTotalDamage).toLocaleString('zh-CN'));
@@ -748,10 +762,83 @@
       } catch {}
       return boxApi.collect(save);
     }
+    let abortNative=null;
+    function runGame(save,options,prepared,rules,history){
+      return new Promise((resolve,reject)=>{
+        const frame=document.createElement('iframe'),ch=new MessageChannel();
+        let timer;
+        function end(err,data){
+          clearTimeout(timer);
+          abortNative=null;
+          frame.onload=frame.onerror=null;ch.port1.close();frame.remove();
+          if(err)reject(new Error(err));else resolve(data);
+        }
+        const timed=()=>{clearTimeout(timer);timer=setTimeout(()=>end('引擎长时间未响应，已停止模拟。'),120000)};
+        abortNative=()=>end('已停止模拟。');
+        if(chrome.runtime.ios)frame.setAttribute('sandbox','allow-scripts');
+        frame.hidden=true;frame.src=chrome.runtime.getURL('engine/offline.html');
+        ch.port1.onmessage=({data})=>{
+          timed();
+          if(data.error)return end(data.error);
+          if(data.result)return end(null,data.result);
+          if(data.progress){
+            const {tier,i,n,part,total}=data.progress;
+            status('游戏规则 '+rules.build+' · '+(total>1?part+'/'+total+' · ':'')+tier+' · '+(i?'复测 '+i+'/'+n:'筛选阵容…'));
+          }
+        };
+        frame.onload=()=>{
+          try{
+            const elite={options,history,keys:prepared.local.map(x=>x.key)};
+            frame.contentWindow.postMessage({type:'pcp-run-offline',rules,raw:JSON.stringify(save),elite},'*',[ch.port2]);
+          }catch(e){end(e.message)}
+        };
+        frame.onerror=()=>end('未能打开隔离模拟器。');
+        timed();document.body.append(frame);
+      });
+    }
+    function showPlan(data,prepared,options){
+      const labels=['普通','Ⅰ','Ⅱ','Ⅲ','Ⅳ','Ⅴ','异色'];
+      const plans=data.plans;
+      function show(plan){
+        render(plan,prepared,{...options,tier:plan.tier});
+        const card=document.createElement('div');
+        card.className='mc-game-plan';
+        if(plans.length>1){
+          const nav=document.createElement('div');nav.className='mc-plans';
+          for(const other of plans){
+            const b=document.createElement('button');
+            b.type='button';b.setAttribute('aria-pressed',String(other===plan));
+            b.textContent=labels[other.tier]+' '+(other.summary.winRate*100).toFixed(1)+'%';
+            b.onclick=()=>{if(!assembling)show(other)};nav.append(b);
+          }
+          card.append(nav);
+        }
+        const tip=document.createElement('div');tip.className='el-note';
+        tip.textContent='游戏引擎 '+data.build+' · '+(['candy','bloc','tower'].includes(options.mode)?'按当前活动规则试算，保留已有禁招。':(options.speedFarm?'速杀，按单位回合胜场筛选':'稳定，优先胜率和存活')+'。胜率指战斗获胜，不含投球判定。'+(plan.adjusted?'本队有建议禁招，可在组队前核对。':'沿用已有禁招。'));
+        card.append(tip);
+        if(options.boss){
+          const history=document.createElement('details'),summary=document.createElement('summary');
+          summary.textContent=plan.past.length?'出战记录 · '+plan.past.map(r=>labels[r.tier]).join(' / ')+(plan.reused.length?' · 推荐队曾用于 '+plan.reused.join('、'):''):'当前存档和本机未读到出战记录';
+          history.append(summary);
+          for(const record of plan.past){
+            const line=document.createElement('div');line.className='mc-history';
+            line.textContent=labels[record.tier]+' · '+record.w+' 胜 / '+record.n+' 场 ';
+            for(const id of record.members){
+              const cell=document.createElement('span');cell.innerHTML=iconImg(id,'mc-inline',false);line.append(cell);
+            }
+            history.append(line);
+          }
+          const fine=document.createElement('small');fine.textContent='每档展示最近阵容中可识别的成员，同队按个体编号核对，顺序不限。当前未发现重复使用队伍的额外惩罚。';
+          history.append(fine);card.append(history);
+        }
+        $('result').prepend(card);
+      }
+      show(plans[0]);
+    }
     function stop(clear = false) {
       ++generation;
       busy = false;
-      client.reset();
+      abortNative?.();
       forgetResult();
       if (clear) {
         box = null;
@@ -783,7 +870,11 @@
       sync();
       try {
         status(!catalog ? '正在载入本地引擎并读取仓库…' : '正在读取本地仓库…');
-        const [data, snapshot] = await Promise.all([catalog || client.list(action === 'reload'), readBox(save)]);
+        const rules=run||!catalog?await root.PCPRules.check():null;
+        if(!fresh())return;
+        if(run&&!rules.live)throw Error('未能核对游戏版本，请联网后重试。');
+        const newCatalog=rules&&catalog?.version!==rules.build;
+        const [data,snapshot]=await Promise.all([newCatalog?runGame(save,{mode:'catalog'},{local:[]},rules,{}):catalog,readBox(save)]);
         await daily(mode(),snapshot);
         if (!fresh()) return;
         if (!data?.legendBosses || !Array.isArray(data.legendBosses)) throw Error('本地引擎列表格式已变化，请重载。');
@@ -792,7 +883,7 @@
         catalog = data;
         box = snapshot;
         roster();
-        if (!run || switched || dailyChanged) fields(!switched && !dailyChanged);
+        if (!run || switched || dailyChanged || newCatalog) fields(!switched && !dailyChanged);
         if (!run) {
           status('本地引擎 ' + (catalog.version || '') + ' 已就绪。' + note());
           return;
@@ -801,11 +892,14 @@
         if (switched || dailyChanged) throw Error('存档或每日目标已变化，请核对设置后重新模拟。');
         if (!options) throw Error('请先选择模拟目标。');
         const prepared = boxApi.prepare(box, settings());
-        status('正在从 ' + prepared.count + ' 只宝可梦中选择阵容…');
-        const result = await client.simulate(options, prepared);
-        if (!fresh()) return;
-        render(result, prepared, options);
-        status('模拟完成。' + (readSave() !== save ? '存档有更新，结果基于开始时的仓库。' : ''));
+        const label=root.PCPRules.label(rules)+rules.build;
+        status(label+' · '+prepared.count+' 只参选');
+        const history=options.boss?await root.PCPMine?.eliteHistory?.(Number(options.boss.split(':')[0])):{};
+        if(!fresh())return;
+        const result=await runGame(save,options,prepared,rules,history);
+        if(!fresh())return;
+        showPlan(result,prepared,options);
+        status(label+' · '+'游戏复测完成。' + (readSave() !== save ? '存档有更新，结果基于开始时的仓库。' : ''));
       } catch (error) {
         if (fresh()) status((error.message || String(error)) + (catalog ? '' : ' 请重新加载扩展后重载本地引擎。'), true);
       } finally {

@@ -42,3 +42,13 @@ header img{width:58px;height:58px;filter:drop-shadow(0 3px 4px #0c1a26aa)}
 header small{color:#ffadc7}
 button{box-shadow:inset 0 1px 0 #e0ffff30,inset 0 -2px 2px #06162242,0 2px 3px #0616234d}
 button:active{box-shadow:inset 0 3px 6px #00101ea8}
+.mc-archive,.mc-package{margin-top:20px;border-top:1px solid var(--line);padding-top:17px}
+.mc-package h2 span{color:var(--hot)}
+.mc-package .buttons{display:grid;grid-template-columns:repeat(2,1fr)}
+#pkg-status{margin-top:6px}
+.mc-archive details{border-bottom:1px solid var(--line);padding:10px 0}
+.mc-archive summary{color:var(--accent);font-weight:650;font-size:14px;cursor:pointer}
+.mc-archive section{display:grid;grid-template-columns:32px 1fr;gap:2px 11px;align-items:start;margin:10px 0;padding:10px;border-radius:12px;background:var(--soft)}
+.mc-archive section img{width:32px;height:32px;grid-row:1 / 3;image-rendering:pixelated}
+.mc-archive section strong{font-size:15px}
+.mc-archive section p{font-size:14px;margin:0}

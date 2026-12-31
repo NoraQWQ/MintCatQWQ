@@ -244,7 +244,7 @@ function createPCPGameRuntime() {
       for (const e of r.loot?.[f - 1] || []) {
         if (e.k === 'shards') { shards += Number(e.n) || 0; continue; }
         let i = -1;
-        if (e.k === 'geode' || e.k === 'plate' && (U.plates?.[e.type] || ns.FORMS?.plateForm && G.owns?.(ns.FORMS.plateForm(e.type)))) i = e.t;
+        if (e.k === 'geode' || e.k === 'plate' && (U.plates?.[e.type] || ns.FORMS?.plateForm && (G.ownsAs?.(ns.FORMS.plateForm(e.type),false)??G.owns?.(ns.FORMS.plateForm(e.type))))) i = e.t;
         if (e.k === 'item') { const k = candies.indexOf(e.id); if (k >= 0) i = k + 5; }
         if (i >= 0 && i < 10 && (i !== 4 || mega)) { loot[i]++; if (i === 4) supremeFloors.push(f); }
         else if (e.k === 'item' || e.k === 'fossil' || e.k === 'plate') other++;

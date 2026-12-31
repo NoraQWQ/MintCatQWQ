@@ -62,6 +62,7 @@ function pair(e){
        const p=m.proofProgress;
        if(p.paused){await holdPlan(ugJob,p.result);return}
        ugJob.ready=!!p.ready;
+       if(p.path&&ugJob.describeDeep)ugJob.planHint=ugJob.describeDeep(p.path);
        const tied=p.lower[0]===p.upper[0];
      if(ugJob.scope.goal!=='supreme'){ugJob.stage='验证偏好收益 · 已搜索 '+p.states+' 个状态';return}
        ugJob.stage='搜索 '+p.states+' 个状态 · 至尊 '+p.lower[0].toFixed(2)+
@@ -71,7 +72,7 @@ function pair(e){
      if(cb){ugSbPending.delete(m.simReply);cb(m)}return;
    }
    const {id,op,day}=m;
-   if(!['status','stop','daily','trade','benchmark','pause','resume','dailyBoss','friends','cloudState','monNames','towerEggs','spriteMeta'].includes(op))return;
+   if(!['status','stop','daily','trade','benchmark','pause','resume','dailyBoss','eliteHistory','friends','cloudState','monNames','towerEggs','spriteMeta'].includes(op))return;
    let data;
    try {
      if(!nativeReady())throw Error('等待游戏载入，请刷新游戏页后再试。');
@@ -85,6 +86,14 @@ function pair(e){
             if(mm&&Array.isArray(v)&&v.length>=4)bounds.push(+mm[1],v[0],v[1],v[2],v[3]);
           }
           port.postMessage({id,data:{ok:true,rev:typeof NS.ICON_REV==='string'?NS.ICON_REV:'',bounds}});return;
+        }
+        if(op==="eliteHistory"){
+          const zone=Number(m.zoneId),L=NS.LegendZones,data={};
+          if(Number.isSafeInteger(zone)&&L?.get(zone)&&L.histOf)for(let t=0;t<=6;t++){
+            const recent=(L.histOf(zone,t)||[]).filter(x=>Array.isArray(x.u)&&x.n>0).slice().sort((a,b)=>b.at-a.at);
+            if(recent.length)data[t]=recent.slice(0,30).map(x=>({u:x.u.slice(0,6).map(String),n:+x.n,w:+x.w}));
+          }
+          port.postMessage({id,data});return;
         }
         if(op==="monNames"){
           const ids=Array.isArray(m.ids)?m.ids:[];
@@ -225,7 +234,7 @@ window.addEventListener('message',pair);
     const items = L.ITEMS.map((x) => ({ ...x, of: x.kind === 'item' ? (x.of || [x.id]).filter(itemOk) : x.kind === 'fossil' ? fossils : null }))
       .filter((x) => (!x.of || x.of.length) && (x.kind !== 'plate' || arceus) && (x.tier !== 4 || mega));
     const pending = new Set((Array.isArray(U.slots) ? U.slots : []).flatMap((s) => (s?.res?.loot || []).flat()).filter((x) => x?.k === 'plate').map((x) => x.type));
-    const plates = Object.keys(L.PLATES).filter((p) => !U.plates?.[p] && !G.owns(NS.FORMS?.plateForm(p)) && !pending.has(p));
+    const plates = Object.keys(L.PLATES).filter((p) => !U.plates?.[p] && !(G.ownsAs?.(NS.FORMS?.plateForm(p),false)??G.owns(NS.FORMS?.plateForm(p))) && !pending.has(p));
     return { items, plates };
   }
   // What a geode counts for: the shard price of the gem it opens into, a tier higher by chance as the game rolls it. A
@@ -454,7 +463,7 @@ window.addEventListener('message',pair);
     const plates = [...lootPool.plates];
     const bonus = (Number(U.START_BONUS?.[start]) || 1) * (Number(U.LOOT_MULT) || 1);
     const megaOpen = ugMegaOpen();
-    const guardEvery = Number(U.GUARD_EVERY) || 10;
+    const guardEvery = Number(U.GUARD_EVERY??10);
     const wallRolls = Number(L.WALL_ROLLS) || 0;
     const guardRolls = Number(L.GUARD_ROLLS) || 0;
     const bandOf = (f) => NS.Underground.bandOf(f);
@@ -462,23 +471,32 @@ window.addEventListener('message',pair);
     const supremeFloors = [];
     const legendFloors = [];
     let other=0,shards=0,firstGem=0;
-    for (let fl = 1; fl <= maxFloor; fl++) {
-      if (fl < start) continue;
+    function pool(band,guard){
+      const key=band*2+Number(guard);
+      if(choices[key])return choices[key];
+      // Guard weights replace wall weights and must be normalized separately.
+      const list=[],weights=[];let total=0;
+      for(const item of items){
+        const w=(guard&&item.g?item.g:item.w)[band];
+        if(w>0&&(!guard||item.guard)&&(item.tier!==4||megaOpen)){
+          list.push(item);weights.push(w);total+=w;
+        }
+      }
+      return choices[key]={list,weights,total};
+    }
+    for (let fl = start; fl <= maxFloor; fl++) {
       let seq = 0;
       const rolls=rollCache[fl]??=[];const rng=()=>{const k=seq++;return rolls[k]??=G.fixedRoll('under',runN+':'+fl,k)};
-      const pickW = (list, wFn) => {
-        let r = rng() * list.reduce((s, x) => s + wFn(x), 0);
-        for (const x of list) if ((r -= wFn(x)) < 0) return x;
-        return list[list.length - 1];
-      };
-      const band = bandOf(fl);
+      const band=(choices.bands??=[])[fl]??=bandOf(fl);
       rng(); // fight money
       const doRolls = (isGuard, count) => {
         for (let i = 0; i < count; i++) {
           for (let rep = 0; rep < (rng() < bonus - 1 ? 2 : 1); rep++) {
-            const avail = choices[band*2+Number(isGuard)]??=items.filter((x) => x.w[band] > 0 && (!isGuard || x.guard) && (x.tier !== 4 || megaOpen));
-            if (!avail.length) continue;
-            const picked = pickW(avail, (x) => x.w[band]);
+            const {list,weights,total}=pool(band,isGuard);
+            if(!list.length)continue;
+            let r=rng()*total,j=0;
+            while(j<list.length-1&&(r-=weights[j])>=0)j++;
+            const picked=list[j];
             if (picked.kind === 'item' || picked.kind === 'fossil') {
               const p=rng(),id=picked.of?.[Math.floor(p*picked.of.length)]??picked.id,idx=candyIds.indexOf(id);
               if(idx>=0)goods[idx+5]++;else other++;
@@ -491,10 +509,10 @@ window.addEventListener('message',pair);
               else if (picked.tier === 3) legendFloors.push(fl);
             } else if (picked.kind === 'plate') {
               if (!plates.length) continue;
-              const pType = pickW(plates, () => 1);
-              plates.splice(plates.indexOf(pType), 1);other++;
-              const geoAvail = avail.filter((x) => x.kind === 'geode');
-              if (geoAvail.length) pickW(geoAvail, (x) => x.w[band]);
+              // The choice of plate depends on the tunnel. Only its count
+              // and the number of draws affect subsequent geode rolls.
+              rng();plates.pop();other++;
+              if(list.some(x=>x.kind==='geode'))rng();
             }
           }
         }
@@ -514,7 +532,7 @@ window.addEventListener('message',pair);
     const scanDepth=clampScan(wantDepth);
     const megaOpen = ugMegaOpen() ? 1 : 0;
     const lootPool = ugLootPool();
-    const cacheKey = JSON.stringify([lootPool.plates.length,lootPool.items.map(x=>[x.kind,x.w,x.tier])])+`${trainerKey()}|${baseRunN}|${scanDepth}|${starts.join(',')}|${megaOpen}|${st.left}`;
+    const cacheKey = JSON.stringify([UGC().LOOT.BANDS,UGC().LOOT_MULT,UGC().START_BONUS,lootPool.plates,lootPool.items.map(x=>[x.kind,x.id,x.of,x.w,x.g,x.tier,x.guard])])+`${trainerKey()}|${baseRunN}|${scanDepth}|${starts.join(',')}|${megaOpen}|${st.left}`;
     // Keep the longest computed prefix. Switching between the plan and the
     // preview must neither truncate today's search nor reroll earlier trips.
     const trips = ugXrayCache.key === cacheKey ? ugXrayCache.data : [];
@@ -1289,7 +1307,20 @@ window.addEventListener('message',pair);
       const index=st.perDay-st.left+t.offset, dayOffset=Math.floor(index/st.perDay);
       return {...t,...top,byStart,bestStart:top.start,isToday:dayOffset===0,dayOffset,dayIndex:index%st.perDay+1};
     });
-    return {...raw,trips};
+    const u=UGC(),l=u.LOOT,items=ugLootPool().items;
+    const bands=l.BANDS.map((from,b)=>{
+      function odds(guard){
+        let total=0,top=0;
+        for(const x of items){
+          if(guard&&!x.guard)continue;
+          const w=Number((guard&&x.g?x.g:x.w)[b])||0;
+          total+=w;if(x.kind==='geode'&&x.tier===4)top+=w;
+        }
+        return total?top/total:0;
+      }
+      return {from,wall:odds(false),guard:odds(true)};
+    }).filter(x=>x.from>=200);
+    return {...raw,trips,bands};
   }
   // Compare tiers lexicographically. A lower tier can never buy back a
   // missing higher tier. Compare expected counts before rounding for display.
@@ -1883,7 +1914,16 @@ window.addEventListener('message',pair);
     if(job.gate)await job.gate;
     if(job.stop)throw Error("stopped");
     const {uids,themeKey,start,seed}=action,key=actionKey(uids,themeKey,start,seed);
-    if(history.samples.has(key)){job.hits++;return history.samples.get(key)}
+    if(history.samples.has(key)){
+      job.hits++;const prior=history.samples.get(key);recordDeep(job,action,prior);return prior;
+    }
+    job.pending??=new Map();
+    if(job.pending.has(key)){job.hits++;return job.pending.get(key)}
+    const pending=simulateUncached(history,job,action,key);
+    job.pending.set(key,pending);
+    try{return await pending}finally{job.pending.delete(key)}
+  }
+  async function simulateUncached(history,job,action,key){
     // A long pause can outlive the idle simulation pool. Rehydrate it once
     // from the original save, without restarting the proof worker.
     if(job.needsSync){
@@ -1895,7 +1935,7 @@ window.addEventListener('message',pair);
     if(!job.useSandbox)throw Error('sandbox');
     const r=await ugSbCall('pc-ch:m',{...action,withLoot:true},20000);
     if(!r?.ok||!Array.isArray(r.loot))throw Error('sandbox');
-    history.samples.set(key,r);job.sims++;
+    history.samples.set(key,r);job.sims++;recordDeep(job,action,r);
     return r;
   }
   async function proofInput({pool,n,base,all,history,bays,initial,anchor,deadline,until,goal}){
@@ -2008,7 +2048,23 @@ window.addEventListener('message',pair);
   }
   // Probe deep drops before ordinary trips can consume the strongest members.
   // Keep these alternatives separate until the original full route is scored.
-  const DEEP_SUPREME = 300;
+  const DEEP_SUPREME = 250;
+  function recordDeep(job,action,result){
+    if(!job.deep||!result||result.invalid||!(result.duration>0))return;
+    for(const floor of result.supremeFloors||[]){
+      if(floor<DEEP_SUPREME||floor>job.scope.scanDepth||floor>result.depth)continue;
+      const idx=action.seed-job.deep.base;
+      const id=idx+'/'+floor+'/'+action.themeKey;
+      const prev=job.deep.routes.get(id);
+      if(prev&&prev.depth>=result.depth)continue;
+      const team=action.uids.map(uid=>job.deep.byUid.get(uid)?.p.mon);
+      if(team.some(x=>!x))continue;
+      const text='第 '+(idx+job.deep.sent+1)+' 趟 · F'+floor+' 至尊 · '+labelTheme(action.themeKey)+' · F'+action.start+'→'+result.depth+' · '+team.map(m=>(m.shiny?'★':'')+monName(m)).join('／');
+      job.deep.routes.set(id,{floor,depth:result.depth,text});
+      if(!job.deep.peak||floor>=job.deep.peak.floor)job.deep.peak={floor,text};
+      job.deepHint='已试出 '+job.deep.routes.size+' 条高层路线（候选）　'+job.deep.peak.text;
+    }
+  }
   async function scoutDeep(targets,pool,byUid,history,job,base){
     const cache=new Map();
     function lineup(key,profile){
@@ -2060,6 +2116,9 @@ window.addEventListener('message',pair);
       const {trio}=lineup(key,profile);
       for(const opt of t.starts)probe(t,key,opt.start,trio);
     }
+    const depth=a=>Math.max(...targets.find(t=>t.i===a.action.seed-base).starts.find(o=>o.start===a.action.start).supremeFloors);
+    for(const p of pending)p.priority=depth(p);
+    pending.sort((a,b)=>b.priority-a.priority);
     await run('优先试算高层至尊 · 对比起点和矿道');
     // Substitute one member at a time on the two closest missed tunnels.
     // A near miss only guides the next replay. It never counts as a drop.
@@ -2103,7 +2162,7 @@ window.addEventListener('message',pair);
       const near=[...best].filter(([key])=>!hit.has(key)).sort((a,b)=>b[1].depth-a[1].depth);
       for(const [key,{row,depth}] of near.slice(0,3))misses.push({t,key,row,gap:floor-depth});
     }
-    misses.sort((a,b)=>a.gap-b.gap);
+    misses.sort((a,b)=>Math.max(...b.t.starts.flatMap(s=>s.supremeFloors))-Math.max(...a.t.starts.flatMap(s=>s.supremeFloors))||a.gap-b.gap);
     for(const [i,{t,key,row}] of misses.entries()){
       let left=Math.floor(360/misses.length)+Number(i<360%misses.length);
       const add=ps=>{
@@ -2172,7 +2231,7 @@ window.addEventListener('message',pair);
     for(let pass=0;pass<7;pass++){
       for(const l of lanes)if(!l.hit)rank(l);
       const open=lanes.filter(l=>!l.hit&&l.rank.length&&(pass===0||l.gap<=Math.max(12,55-8*pass)));
-      open.sort((a,b)=>a.gap-b.gap||b.floor-a.floor);
+      open.sort((a,b)=>b.floor-a.floor||a.gap-b.gap);
       if(!open.length)break;
       const max=Math.max(96,Math.min(192,open.length*24));
       for(const l of open){
@@ -2224,7 +2283,7 @@ window.addEventListener('message',pair);
     // Changing only the cutoff must not discard an earlier feasible plan.
     // Keep this data in the game tab only, scoped to the exact roster and day.
     const lootPool=ugLootPool();
-    const sharedKey=JSON.stringify([dayKey(st,{stamp:scanDepth,goal:'supreme'}),pool.map(p=>[p.mon.uid,p.stats]),st.slots.map(s=>s.mons?.map(m=>m.uid)),NS.Game.S.adv?.badges,NS.Game.S.adv?.unlocked,lootPool.plates,lootPool.items.map(x=>[x.kind,x.id,x.of?.length])]);
+    const sharedKey=JSON.stringify([dayKey(st,{stamp:scanDepth,goal:'supreme'}),pool.map(p=>[p.mon.uid,p.mon.id,p.mon.shiny,p.mon.rank,p.mon.ban,p.mon.taste,p.stats]),st.slots.map(s=>s.mons?.map(m=>m.uid)),NS.Game.S.adv?.badges,NS.Game.S.adv?.unlocked,lootPool.plates,lootPool.items.map(x=>[x.kind,x.id,x.of,x.w,x.g])]);
     if(priorSchedules?.key!==sharedKey)priorSchedules={key:sharedKey,plans:[],samples:new Map()};
     const history=priorSchedules;
     const ranked=trips.slice(0,count).map(t=>t.byStart.map(x=>({...x,score:startScore(x,goal)}))
@@ -2233,6 +2292,7 @@ window.addEventListener('message',pair);
     const deep=goal==='supreme'?ranked.map((list,i)=>({
       i,keys:tunnelsFor(i),rows:new Map(),starts:list.filter(x=>x.supremeFloors.some(f=>f>=DEEP_SUPREME))
     })).filter(t=>t.starts.length):[];
+    if(deep.length)job.deep={base,sent:st.sent,byUid,routes:new Map()};
     // Retain the original lineup allocation as an independent fallback.
     const closeness=i=>ranked[i][0].supremeFloors.at(-1)||Infinity;
     const order=ranked.map((_,i)=>i).sort((a,b)=>dayCmp(ranked[a][0].score,ranked[b][0].score)||closeness(a)-closeness(b));
@@ -2288,7 +2348,11 @@ window.addEventListener('message',pair);
       job.stage='准备探险模拟';job.total=queue.length+count*12;
       await ugPrepareSandbox(job);
       if(!job.useSandbox)throw Error("sandbox");
-      if(deep.length)await scoutDeep(deep,pool,byUid,history,job,base);
+      if(deep.length){
+        await scoutDeep(deep,pool,byUid,history,job,base);
+        const priority=new Map(deep.map(t=>[base+t.i,Math.max(...t.starts.flatMap(o=>o.supremeFloors))]));
+        queue.sort((a,b)=>(priority.get(b.run)||0)-(priority.get(a.run)||0));
+      }
       job.stage='比较队伍与矿道';
       await replay();
       // Check the lowest start for any trio failing its initial probe. Store all
@@ -2849,6 +2913,18 @@ window.addEventListener('message',pair);
           if(job.gate)await job.gate;
           if(job.stop)throw Error('stopped');
           job.verifying=true;
+          job.describeDeep=path=>{
+            let top=null;
+            for(const [i,step] of path.entries())for(const id of step.ids){
+              const ref=refs[id],a=problem.actions[id];
+              if(!ref||!a)continue;
+              for(const floor of ref.r.supremeFloors||[]){
+                if(floor<DEEP_SUPREME||floor>scanDepth||floor<=(top?.floor||0))continue;
+                top={floor,text:'当前可行方案 · 第 '+(st.sent+i+1)+' 趟 · '+(step.bay+1)+' 号栏 · '+labelTheme(all[a.t])+' · F'+ref.start+'→'+ref.r.depth+' · F'+floor+' 至尊 · '+ref.team.mons.map(m=>(m.shiny?'★':'')+monName(m)).join('／')};
+              }
+            }
+            return top?.text||'';
+          };
           job.report=result=>{
             if(!result?.steps?.length)return quickReport();
             const x=decode(result,true);
@@ -3042,7 +3118,7 @@ window.addEventListener('message',pair);
     // is only for display and dispatch checks, never for resuming a proof.
     const daily=view&&(view.baseline!=null||view.day===st.day||view.day===future?.day)?view:null;
     const valid=!!daily&&(!ugJob||ugJob.paused)&&daily.sig===dayKey(future||st,scope);
-    const controls={paused:!!ugJob?.paused,pausing:!!ugJob?.pausing,sampling:ugJob?.scope.verify==='sample',tomorrow:!!ugJob?.scope.tomorrow};
+    const controls={deepHint:ugJob?.planHint||ugJob?.deepHint||'',paused:!!ugJob?.paused,pausing:!!ugJob?.pausing,sampling:ugJob?.scope.verify==='sample',tomorrow:!!ugJob?.scope.tomorrow};
     const snapKey=JSON.stringify([
       owner,!!NS.Cloud?.eggServer,st.day,st.left,st.perDay,st.U.n,st.best,st.deepest,st.starts,scope.scanTrips,S.fossilN,
       valid,controls,S.adv?.unlocked||0,S.adv?.badges?.length||0,ugMegaOpen(),

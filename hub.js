@@ -64,14 +64,10 @@
     dialog.id='pcp-news';dialog.setAttribute('aria-labelledby','pcp-news-title');
     dialog.innerHTML='<div class="news-top"><span>薄荷猫QWQ</span><b></b><button type="button" aria-label="关闭更新公告">×</button></div>'+
       '<h2 id="pcp-news-title">更新公告</h2>'+
-      '<section><strong>候选验证续算</strong><p>暂停后点「继续计算」，沿用开始时的仓库、矿道、时间和搜索进度。升级、捕捉、开晶洞或游戏日变化都不会打断续算。</p></section>'+
-      '<section><strong>派遣提醒</strong><p>新派遣、召回或收回队伍后需要重新规划。原条件下的方案仅供参考，出发前请核对时间和队员。刷新前可点「保存方案」，搜索进度仅在本页保留。</p></section>'+
-      '<section><strong>星桃果图标</strong><p>顶部的闪光剩余次数、果效时间和库存，以及路闪的倍率按钮都换成了星桃果图标。</p></section>'+
-      '<small>作者 NoraQWQ · 以后点击插件顶部的版本号，可以再次查看公告。</small>'+
+      '<div id="pcp-news-history"></div><small>点版本号可展开或收起各版公告。</small>'+
       '<button type="button" class="news-ok" autofocus>我知道了</button>';
     dialog.querySelector('b').textContent='v'+version;
-    const icons=['geode-legendary','explorer-kit','icon48'];
-    dialog.querySelectorAll('section').forEach((row,i)=>row.prepend(itemImage(icons[i])));
+    globalThis.pcpRenderNews(dialog.querySelector('#pcp-news-history'),itemImage);
     panel.append(dialog);
     let seen=false;
     function remember(){
@@ -112,7 +108,13 @@
     label.set('offline','离线预测');
     const off=document.createElement('button');off.type='button';off.id='off-enter';off.setAttribute('aria-label','刷新游戏并预测离线进度');
     off.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 6v6l4 2"/></svg>离线预测';
-    panel.querySelector('#hub-profile').append(off);panel.querySelector('#hub-avatar').innerHTML=master;
+    const catchButton=document.createElement('button'),actions=document.createElement('div'),drawer=document.createElement('section');
+    actions.id='hub-forecasts';drawer.id='pcp-catch-drawer';drawer.hidden=true;
+    catchButton.type='button';catchButton.id='off-catch';catchButton.setAttribute('aria-controls',drawer.id);
+    catchButton.setAttribute('aria-expanded','false');catchButton.setAttribute('aria-label','展开捕获 k 值');
+    catchButton.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9.5"/><path d="M3 12h6m6 0h6"/><circle cx="12" cy="12" r="3"/></svg>捕获 k 值';
+    actions.append(catchButton,off);
+    panel.querySelector('#hub-profile').append(actions);panel.querySelector('#hub-id').after(drawer);panel.querySelector('#hub-avatar').innerHTML=master;
     let current,portraitKey='';
     function portrait(t){
       const avatar=panel.querySelector('#hub-avatar');

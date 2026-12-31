@@ -34,7 +34,7 @@
   }
   const standalone=location.protocol==='chrome-extension:';
   const sites=globalThis.PCPCommon?.ORIGINS||new Set(['https://pokecatch-online.app','https://pokecatch-online.netlify.app','https://pokecatch-online.pages.dev']);
-  const EMBEDDED_BUILD='a1d85fb417';
+  const EMBEDDED_BUILD='95b6422fe0';
   const bundled=async()=>({...await PCPLocal.rules(),build:EMBEDDED_BUILD,live:false});
   let origin=standalone?null:location.origin,ready,known;
   // Keep verified rules in this origin's IndexedDB. A fresh bootstrap is still
@@ -120,6 +120,7 @@
     ready=task;
     return task;
   }
+  if(!standalone)globalThis.PCPRules=Object.freeze({check:preload,label:ruleLabel});
   const html='<div class="pcp-body pcp-growth" id="pcp-offline" hidden><div class="pg-scroll"><div class="of-card">'+
     '<div class="of-title"><small>本机模拟　/　8 小时</small><b>离线预测</b><span id="of-tick"></span></div>'+
     '<details class="mint-help"><summary>说明</summary><p id="of-help">'+(standalone?'保留小窗，关闭游戏标签后会自动直读最终存档并立即预测；也可先点「立即试算」预览当前进度。':'先在游戏里开始团体战、传说捕捉、糖果工厂或对战塔，再点离线预测。未进入活动时按当前冒险预测。只读取存档，不会自动继续。')+'</p></details>'+
@@ -189,6 +190,63 @@
       }else if(!a.blocked)lead.append(el('span','模拟 '+duration(a.at??r.elapsed)+(tower?'':' · 投球 '+a.balls+' 次')));
       box.append(lead);
     }
+    function showBoss(box,b){
+      if(!b)return;
+      if(b.error){box.append(el('p',b.error,'of-advice'));return}
+      const panel=el('section','','of-seq'),t=b.target,h=b.hits;
+      const rate=x=>+(x*100).toFixed(4)+'%';
+      panel.append(el('b','首领共用投球序列 · 已投 '+fmtBoss(b.start)+' 次'));
+      const tip=el('p','','of-seq-lead'),buttons=el('div','','of-seq-buttons'),list=el('div');
+      const next=b.rows.find(r=>r.free.includes('阿尔宙斯'));
+      tip.textContent=next?'阿尔宙斯 · '+pad(next.step)+'，无需金莓':'本段未找到阿尔宙斯节点';
+      panel.append(tip);
+      if(b.roamers?.length)panel.append(el('small','已解锁且未捕获的游走神兽　'+b.roamers.join('、')));
+      if(b.master)panel.append(el('p','背包有 '+b.master+' 个大师球。游走神兽会自动消耗一个，下一投 k='+(b.start+1)+' 必中；下表按不用大师球列出。','of-fruit'));
+      const roam=b.rows.find(r=>r.free.includes('游走神兽')||r.berry.includes('游走神兽'));
+      if(roam&&!b.master){
+        const plain=b.rows.find(r=>r.free.includes('游走神兽'));
+        panel.append(el('div','游走神兽 · k='+roam.k+' · '+pad(roam.step)+(roam.berry.includes('游走神兽')?'，需金莓'+(plain?'。无果第 '+plain.step+' 投（k='+plain.k+'）':''):'，无需金莓')));
+      }
+      function fmtBoss(n){return Number(n).toLocaleString('zh-CN')}
+      function pad(n){return n===1?'下一投可抓':'先垫 '+(n-1)+' 投，第 '+n+' 投切目标'}
+      if(t&&h.swap){
+        panel.append(el('div',t.name+' · '+t.label+'　'+pad(h.swap.step)+(h.swap.berry?'，需金莓':'，无需金莓')));
+        panel.append(el('small','当前 '+rate(t.guaranteed===1?1:t.rate)+(t.fruit&&t.guaranteed!==1?'，金莓 '+rate(t.rate*b.gold):'')+
+          (t.guaranteed?' · 距保底 '+t.guaranteed+' 投':'')+
+          (h.free?'。连续打此目标，预计无果第 '+h.free+' 投'+(t.fruit?'，全程金莓第 '+h.gold+' 投':'')+'命中。':'')));
+      }
+      if(b.active)panel.append(el('small','存档中金莓生效至 '+clock(b.active)+'，请按投球时果效判断。'));
+      panel.append(buttons,list);
+      const filters=[['全部',()=>true],['阿尔宙斯',r=>r.free.includes('阿尔宙斯')],['游走神兽',r=>r.free.includes('游走神兽')||r.berry.includes('游走神兽')],['需金莓',r=>r.berry.length||r.current===2]];
+      if(t)filters.push(['当前目标',r=>r.current]);
+      let selected=0,limit=4;
+      function draw(){
+        buttons.replaceChildren();list.replaceChildren();
+        filters.forEach(([label],i)=>{
+          const btn=el('button',label);btn.type='button';btn.setAttribute('aria-pressed',String(i===selected));
+          btn.onclick=()=>{selected=i;limit=4;draw()};buttons.append(btn);
+        });
+        const shown=b.rows.filter(filters[selected][1]);
+        for(const x of shown.slice(0,limit)){
+          const card=el('div','','of-node'),free=x.free.slice(),berry=x.berry.slice();
+          if(t&&x.current&&!free.includes(t.label)&&!(x.current===2&&berry.includes(t.label)))
+            (x.current===1?free:berry).push('当前·'+t.name);
+          card.append(el('b','第 '+x.step+' 投 · '+(x.step===1?'下一投':'先垫 '+(x.step-1)+' 投')),el('small','k='+x.k+'　判定门槛约 '+rate(x.min)));
+          if(free.length)card.append(el('div','无果可抓　'+free.join('、')));
+          if(berry.length)card.append(el('div','需金莓　'+berry.join('、'),'of-fruit'));
+          list.append(card);
+        }
+        if(!shown.length)list.append(el('small','本段没有符合条件的节点。'));
+        if(shown.length>4){
+          const more=el('button',limit>=shown.length?'收起':'再看 '+Math.min(6,shown.length-limit)+' 个节点');
+          more.type='button';more.onclick=()=>{limit=limit>=shown.length?4:limit+6;draw()};list.append(more);
+        }
+      }
+      const details=el('details');details.append(el('summary','捕获率与垫投说明'));
+      for(const c of b.choices)details.append(el('div',c.label+'　'+rate(c.rate)+(c.fruit>c.rate?' → 金莓 '+rate(c.fruit):' · 金莓无效')));
+      details.append(el('p','按存档起点列出接下来 32 个命中节点，必要时附上更远的首个目标节点。只计算触发首领捕获判定的投球，失败也推进，打输或满仓跳过不推进。游走神兽与团体战共用投球 k，遇见或逃跑本身不计。大师球必中，也占一投。其他静态首领也可能占用序号。垫投遇到提前捕获时请更换目标并重算。类别按基础率，当前目标另计已有保底。捕获判定通过仍需先打赢，最终以游戏结算为准。'));
+      panel.append(details);draw();box.append(panel);
+    }
     function render(r,fast){
       const box=$('out');box.replaceChildren();
       status((r.early?'快速预测完成':'模拟完成')+' · '+clock(r.tick)+' 至 '+clock(r.tick+r.elapsed)+(new Date(r.tick).getDate()!==new Date(r.tick+r.elapsed).getDate()?'（次日）':''));
@@ -229,7 +287,7 @@
       if(!standalone){
         const details=el('details','','of-report');
         details.append(el('summary','查看模拟明细'));
-        for(const row of [...box.children])if(!row.matches('.of-target,.of-advice'))details.append(row);
+        for(const row of [...box.children])if(!row.matches('.of-target,.of-advice,.of-seq'))details.append(row);
         box.append(details);return;
       }
       box.append(el('h3','传说区域'),el('small','仅展示开始模拟时的精英挑战状态，精英战另算。'));
@@ -279,6 +337,57 @@
     if(!standalone){
       const marker='pcp-title-prediction-v1',enter=document.getElementById('off-enter');
       const identity=s=>s?.trainer&&JSON.stringify([s.trainer.since,s.trainer.id]);
+      const catchButton=document.getElementById('off-catch'),drawer=document.getElementById('pcp-catch-drawer');
+      if(catchButton&&drawer){
+        const bar=el('div','','of-seq-buttons'),note=el('small'),result=el('div'),refresh=el('button','刷新 k 值'),close=el('button','收起');
+        refresh.type=close.type='button';bar.append(refresh,close);drawer.append(bar,note,result);
+        note.setAttribute('role','status');
+        let version=0,monitor,release=()=>{},source='';
+        const signature=s=>JSON.stringify([identity(s),s?.bossN,s?.items?.['master-ball'],s?.adv?.zone,s?.adv?.event?.id,
+          s?.adv?.battle?.roam,s?.adv?.battle?.enemies?.[0]?.id,s?.legTries,s?.raids?.pity,s?.buffs?.capture,s?.elite?.[s?.adv?.zone?.id]?.mc?.tries,s?.elite?.[s?.adv?.zone?.id]?.cx?.tries]);
+        function hide(){
+          ++version;release();clearInterval(monitor);result.replaceChildren();drawer.hidden=true;
+          catchButton.setAttribute('aria-expanded','false');catchButton.setAttribute('aria-pressed','false');
+        }
+        async function load(){
+          release();const id=++version;
+          const fail=err=>{if(id!==version)return;release();note.textContent=err};
+          drawer.hidden=false;catchButton.setAttribute('aria-expanded','true');catchButton.setAttribute('aria-pressed','true');
+          result.replaceChildren();note.textContent='核对捕获规则…';
+          const s=readSave();source=signature(s);
+          if(!identity(s))return fail('未读到存档，请进入游戏后刷新。');
+          try{
+            const rules=await preload();
+            if(id!==version)return;
+            if(!rules.live)return fail('未能核对游戏版本，请联网后刷新 k 值。');
+            const iframe=document.createElement('iframe'),ch=new MessageChannel(),timer=setTimeout(()=>fail('读取超时，请重新试算。'),30000);
+            release=()=>{clearTimeout(timer);ch.port1.close();iframe.remove();release=()=>{}};
+            if(chrome.runtime.ios)iframe.setAttribute('sandbox','allow-scripts');
+            iframe.hidden=true;iframe.src=chrome.runtime.getURL('engine/offline.html');
+            ch.port1.onmessage=({data})=>{
+              if(id!==version)return;
+              if(data.error)return fail(data.error);
+              release();
+              if(source!==signature(readSave()))return void load();
+              note.textContent='游戏规则 '+rules.build+' · 投球后自动刷新';
+              showBoss(result,data.result);
+            };
+            iframe.onload=()=>{if(id===version)iframe.contentWindow.postMessage({type:'pcp-run-offline',rules,raw:JSON.stringify(s),catchOnly:true},'*',[ch.port2])};
+            iframe.onerror=()=>fail('未能加载捕获规则。');document.body.append(iframe);
+          }catch(e){fail(e.message)}
+        }
+        refresh.onclick=load;close.onclick=hide;
+        catchButton.onclick=()=>{
+          if(!drawer.hidden)return hide();
+          void load();
+          clearInterval(monitor);
+          monitor=setInterval(()=>{
+            if(!drawer.isConnected)return hide();
+            if(!drawer.getClientRects().length)return;
+            if(source!==signature(readSave()))void load();
+          },1600);
+        };
+      }
       enter.title='刷新游戏，在登录名下方预测当前活动';
       enter.onclick=e=>{
         if(!e.isTrusted)return;
