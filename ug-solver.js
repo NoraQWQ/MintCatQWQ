@@ -259,8 +259,8 @@ function createMineSolver(){
     function project(score){
       if(!pref)return score;
       if(pref.weights){
-        const [u,l,c]=weights;
-        return [score[0]*u+score[1]*l+score[15]*c,...score];
+        const [u,l,c,r=0n,f=0n,b=0n]=weights;
+        return [score[0]*u+score[1]*l+score[15]*c+score[2]*r+score[3]*f+score[4]*b,...score];
       }
       if(pref.mu)return [score[0],score[1]*36000000n+score[13],...score];
       if(pref.balanced)return [score[0]+score[1]+score[2]+score[3]+score[4]+score[6],...score];

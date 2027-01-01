@@ -159,7 +159,7 @@ function pair(e){
         // Display length does not change the roster, today's quota or a completed plan.
         const scanTrips=Number.isInteger(m.scanTrips)&&m.scanTrips>=5&&m.scanTrips<=50?m.scanTrips:10;
         const mode=m.strategy==='points'?'points':'price',mu=mode==='price'&&m.mu===true;
-        const weights=[2000,100,100].map((x,k)=>Number.isInteger(m.weights?.[k])?Math.max(0,Math.min(99999,m.weights[k])):x);
+        const weights=[2000,100,100,0,0,0].map((x,k)=>Number.isInteger(m.weights?.[k])?Math.max(0,Math.min(99999,m.weights[k])):x);
         const scope={scanDepth,scanTrips,quality,type,until,verify,mode,mu,weights,autoPause:m.autoPause!==false,stamp:JSON.stringify([quality,type,scanDepth,until,verify,mode,mu,weights])};
         scope.goal=m.goal==='supreme'?'supreme':quality===-1&&!type?'balanced':'pick';scope.stamp+=scope.goal;
         if(op==='daily'&&ugOpen()){
@@ -1420,7 +1420,7 @@ window.addEventListener('message',pair);
   function dayScore(a,goal,other=0){
     const sweets=dayCandy(a);
     const tiers=[a[4],a[3],a[2],a[1],a[0],sweets+other,sweets];
-    if(goal?.weights){const [u,l,c]=goal.weights;return [a[4]*u+a[3]*l+a[9]*c,a[4],a[3],a[9],...tiers]}
+    if(goal?.weights){const [u,l,c,r=0,f=0,b=0]=goal.weights;return [a[4]*u+a[3]*l+a[9]*c+a[2]*r+a[1]*f+a[0]*b,a[4],a[3],a[9],...tiers]}
     if(goal?.score)return [...goal.score(a),...tiers];
     if(goal==='balanced')return [a[0]+a[1]+a[2]+a[3]+a[4]+sweets,...tiers];
     return tiers;

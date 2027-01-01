@@ -74,13 +74,18 @@
     const squad = root.PCPSquad.mount({esc,regions,chapterName,readSave,query});
     let eggSeq = 0, twSeq = 0, trainSeq = 0, eggSignature, twSignature, data, timer, owner, snapshot, twPoolQuery = '', twLastData = null, twCloudOnline = null;
     const identity = s => s ? JSON.stringify([s.trainer?.id,s.trainer?.since]) : '';
-    const signature = s => JSON.stringify([identity(s),s?.pension?.laid,s?.pension?.bx,s?.items?.['belue-berry'],
+    // The save reader returns a new object only when the serialized save changes.
+    const cachedSignature=fn=>{
+      let prev,value;
+      return s=>{if(s&&s===prev)return value;value=fn(s);prev=s;return value};
+    };
+    const signature = cachedSignature(s => JSON.stringify([identity(s),s?.pension?.laid,s?.pension?.bx,s?.items?.['belue-berry'],
       s?.pension?.eggs?.map(e=>[e.id,e.k,e.so,e.shiny]),s?.pension?.mons?.map(m=>[m.mon?.uid,m.mon?.id,m.mon?.shiny,m.mon?.reg,m.mon?.rank,m.sup]),s?.pension?.pts,s?.pension?.open,s?.wish?.n,s?.wish?.at,s?.pension?.prep?.wishes,s?.pension?.prep?.wishAt,
       s?.mons?.filter(m=>m.id===385).map(m=>[m.uid,m.rank,m.shiny]),s?.dexLastSh,s?.adv?.badges,s?.adv?.unlocked,
-      s?.stats?.hatched,s?.adv?.chapter,s?.travel?.to,s?.pension?.wait,s?.dex?.[17201],s?.mons?.length]);
-    const towerSig = s => JSON.stringify([identity(s),s?.tower?.eggs,s?.tower?.best,s?.tower?.paid,s?.tower?.top,
+      s?.stats?.hatched,s?.adv?.chapter,s?.travel?.to,s?.pension?.wait,s?.dex?.[17201],s?.mons?.length]));
+    const towerSig = cachedSignature(s => JSON.stringify([identity(s),s?.tower?.eggs,s?.tower?.best,s?.tower?.paid,s?.tower?.top,
       s?.adv?.badges?.length,s?.travel?.to,Object.keys(s?.dex||{}).length,
-      (s?.mons||[]).filter(m=>m?.shiny).length]);
+      (s?.mons||[]).filter(m=>m?.shiny).length]));
     const stages=['0','Ⅰ','Ⅱ','Ⅲ','Ⅳ','Ⅴ','Ⅵ'];
     let nurseryPage='eggs',supportGroup=0,compareRanks=true,focusRank=5,wishFocusRank=5,wishRankTouched=false,polish=false,eggData=null,eggOwner='';
     const tabs=['蛋与孵化','树果','经验','糖果与金钱','晶洞','幻兽','最优搭配'];

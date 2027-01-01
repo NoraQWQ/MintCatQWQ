@@ -95,7 +95,7 @@
   var dexState = null, dexBusy = false, dexQuery = '', dexFilter = 'all', dexRegion = '';
   var pokeblockState = null, pbSnapshot = null, pbMonUid = '';
   var pbLike = '', pbHate = 'atk', pbMode = 'hate', pbQuery = '', pbShinyOnly = false, pbLegendOnly = false, pbIgnoreFinished = false;
-  var openTabs = { dex: true, dest: false, special: false, taste: false, mega: false, elite: false, eggs: false, tower: false, friends: false, training: false, mine:false, trade:false, casino:false, offline:false, family:false };
+  var openTabs = { skills:false, dex: false, dest: false, special: false, taste: false, mega: false, elite: false, eggs: false, tower: false, friends: false, training: false, mine:false, trade:false, casino:false, offline:false, family:false };
   var shinySub = 'dest';
   var elitePanel, growthPanel, minePanel, familyPanel, tradePanel,casinoPanel,offPanel,friendsPanel,hub,casinoAt=0, tradeAt=0, mineAt=0, friendsAt=0, megaStamp;
   try { if (localStorage.getItem('pcp-allwx-v1') === '0') targetAllWeather = false; } catch (e) {}
@@ -123,8 +123,10 @@
   }
 
   function clearSummary(message) {
-    if (saveData || summary) {
+    if (saveData || summary || summaryPending) {
       ++saveEpoch;
+      summaryPending=null;retryAt=0;
+      shinySet=new Set();
       elitePanel?.clear();
       growthPanel?.clear(); familyPanel?.clear(); friendsPanel?.clear(); megaStamp=megaState=null; document.getElementById('pcp-mgwrap')?.replaceChildren();
       rows = [];
@@ -153,26 +155,45 @@
     return a?.trainer?.id !== b?.trainer?.id || a?.trainer?.since !== b?.trainer?.since;
   }
 
+  let observedOwner;
+  function syncOwner(s){
+    const current=ownerKey(s);
+    if(current===observedOwner)return;
+    const changed=observedOwner!==undefined;
+    observedOwner=current;
+    if(!changed)return;
+    clearSummary(current?'正在读取新存档…':'没有找到本地存档，请先进入游戏。');
+    tradeAt=casinoAt=mineAt=friendsAt=0;
+    const panel=document.getElementById('pcp-panel');
+    if(openTabs.skills)panel?.refreshSkills?.(s,true);
+    if(openTabs.casino)casinoPanel?.refresh(true);
+  }
   function refreshSummary(s = readSave()) {
+    syncOwner(s);
     if (summaryPending) return summaryPending;
     if (!s) {
       clearSummary('没有找到本地存档，请先进入游戏。');
       return Promise.resolve(null);
     }
     if (saveData && trainerChanged(saveData, s)) clearSummary('正在读取新存档…');
-    summaryPending = loadSummary(s).catch(error => {
+    const epoch=saveEpoch;
+    const pending=loadSummary(s,epoch).catch(error => {
+      if(epoch!==saveEpoch)return null;
       summary = null;
       retryAt = Date.now() + 5000;
       setStatus('读取进度失败：' + (error.message || error));
       updateBadge(null);
       return null;
-    }).finally(() => { summaryPending = null; });
-    return summaryPending;
+    }).finally(()=>{if(summaryPending===pending)summaryPending=null});
+    summaryPending=pending;
+    return pending;
   }
 
-  async function loadSummary(s) {
+  async function loadSummary(s,epoch) {
     const build = await bootEngine();
+    if(epoch!==saveEpoch)return null;
     const { res: result } = await call('summary', { save: s, opts: { compact: true, berryRates: true } }, 30000);
+    if(epoch!==saveEpoch||trainerChanged(s,readSave()))return null;
     const prev = summary, changed = s !== saveData;
     saveData = s;
     lastSummaryAt = Date.now();
@@ -193,7 +214,7 @@
     if (!prev?.ok || prev.region !== result.region || prev.chapters.length !== result.chapters.length) renderRegionOptions();
     renderMarks(readSave(), true);
     const panel = document.getElementById('pcp-panel');
-    if (panel && !panel.hidden) {
+    if (panel && !panel.hidden && !panel.classList.contains('hub-at-home')) {
       const goldState = [activeFruit(s, 'capture')?.key, s.items?.['golden-razz-berry']].join('|');
       const goldChanged = goldState !== lastGoldState;
       lastGoldState = goldState;
@@ -213,6 +234,7 @@
       const result = await refreshSummary(save);
       if (!result?.ok) return null;
     }
+    if(!summary?.ok||trainerChanged(saveData,readSave()))return null;
     return { save: saveData, info: summary };
   }
 
@@ -663,7 +685,7 @@
     panel.innerHTML = [
       '<div class="pcp-head"><div class="pcp-title"><b>薄荷猫QWQ</b><span class="pcp-sub"><button type="button" class="pcp-ver" title="查看更新公告" aria-haspopup="dialog">v' + esc(chrome.runtime.getManifest().version) + '</button><small class="pcp-by">by NoraQWQ</small></span></div><button class="pcp-x" id="pcp-close" type="button" title="关闭">×</button></div>',
       '<div class="pcp-state" id="pcp-state">尚未读取存档。</div>',
-      '<div class="pcp-tabs"><button type="button" data-tab="dex" aria-pressed="true" class="on">图鉴</button><button type="button" data-tab="dest">闪光</button><button type="button" data-tab="special">特殊</button><button type="button" data-tab="taste">性格</button><button type="button" data-tab="mega">Mega石</button><button type="button" data-tab="elite">精英</button><button type="button" data-tab="friends">好友</button><button type="button" data-tab="training">进阶</button><button type="button" data-tab="mine">地下通道</button><button type="button" data-tab="family">家族+1</button><button type="button" data-tab="trade">交换</button><button type="button" data-tab="casino">游戏城</button></div>',
+      '<div class="pcp-tabs"><button type="button" data-tab="dex" aria-pressed="true" class="on">图鉴</button><button type="button" data-tab="dest">闪光</button><button type="button" data-tab="special">特殊</button><button type="button" data-tab="taste">性格</button><button type="button" data-tab="mega">Mega石</button><button type="button" data-tab="elite">精英</button><button type="button" data-tab="friends">好友</button><button type="button" data-tab="training">进阶</button><button type="button" data-tab="mine">地下通道</button><button type="button" data-tab="family">家族+1</button><button type="button" data-tab="trade">交换</button><button type="button" data-tab="casino">游戏城</button><button type="button" data-tab="skills">技能</button><button type="button" id="mc-guide-open">说明</button></div>',
       '<div id="pcp-shiny-sub" class="pcp-shiny-sub" role="tablist" aria-label="闪光模块" hidden><button type="button" data-shiny-sub="dest" aria-pressed="true" class="on">路闪</button><button type="button" data-shiny-sub="eggs" aria-pressed="false">培育屋</button><button type="button" data-shiny-sub="tower" aria-pressed="false">对战塔</button></div>',
       '<div class="pcp-body" id="pcp-dex">',
       '  <div class="pcp-tools">',
@@ -739,6 +761,7 @@
       '<div class="pcp-body" id="pcp-elite" hidden>',
       globalThis.PCPElitePanel.html,
       '</div>',
+      '<div id="pcp-skills" hidden class="pcp-body pcp-growth"><div class="pg-scroll"><div class="mc-skill-top"><input type="search" id="mc-skill-query" placeholder="搜索宝可梦、编号或技能" aria-label="搜索禁用技能"><button id="mc-skill-refresh" type="button">刷新</button></div><div id="mc-skill-total" role="status"></div><div id="mc-skill-list"></div></div></div>',
       globalThis.PCPGrowthPanel.html,globalThis.PCPFriends.html,globalThis.PCPMine.html,globalThis.PCPFamily.html,globalThis.PCPTrade.html,globalThis.PCPCasino.html,globalThis.PCPOfflineUI.html,
       '<div class="pcp-resize" id="pcp-resize" title="拖动调整面板高度，双击恢复默认"></div>',
       '<div class="pcp-resize-xy" id="pcp-resize-xy" title="拖动调整宽高，双击恢复默认"></div>',
@@ -769,6 +792,52 @@
       renderMarks();
     });
     document.getElementById('pcp-close').addEventListener('click', function () { togglePanel(false); });
+    // Resolve only the keys in this trainer's ban list, without sending the box.
+    const skillList=panel.querySelector('#mc-skill-list'), skillQuery=panel.querySelector('#mc-skill-query');
+    const skillTotal=panel.querySelector('#mc-skill-total');
+    let skillStamp='',skillRows=[],skillSave,skillRun=0;
+    function filterSkills(){
+      const q=skillQuery.value.trim().toLowerCase();
+      const shown=skillRows.filter(r=>r.search.includes(q));
+      skillTotal.textContent=skillRows.length?'已禁用 '+skillRows.reduce((v,r)=>v+r.keys.length,0)+' 个技能 · '+skillRows.length+' 只宝可梦'+(q?' · 匹配 '+shown.length+' 只':''):'';
+      skillList.innerHTML=shown.map(m=>'<article'+tile.style(m.id)+'>'+
+        iconImg(m.id,'mc-inline',m.shiny)+'<div><strong>'+esc(m.name)+(m.shiny?' ★':'')+'</strong> <small>#'+Number(m.id)+' · Lv.'+Number(m.level)+' · '+Number(m.rank||0)+' 阶'+(m.team?' · 队伍中':'')+'</small>'+
+        '<div>'+m.moves.map(name=>'<span>⊘ '+esc(name)+'</span>').join('')+'</div><small>个体尾号 '+esc(m.suffix)+'</small></div></article>').join('')||
+        '<div class="pcp-empty">'+(skillRows.length?'没有符合搜索条件的禁用记录。':'当前仓库没有禁用技能。')+'</div>';
+    }
+    async function refreshSkills(s,force=false){
+      if(!force&&skillSave===s)return;
+      skillSave=s;
+      const members=new Set(s?.team||[]),rows=[];
+      for(const m of s?.mons||[]){
+        if(!Array.isArray(m.ban)||!m.ban.length)continue;
+        const keys=[...new Set(m.ban.filter(k=>typeof k==='string'&&k))];
+        if(keys.length)rows.push({id:m.id,level:m.level,rank:m.rank,shiny:m.shiny,uid:m.uid,team:members.has(m.uid),keys});
+      }
+      const stamp=JSON.stringify([s?.trainer?.id,s?.trainer?.since,rows]);
+      if(stamp===skillStamp&&!force)return;
+      skillStamp=stamp;
+      const run=++skillRun;
+      skillRows=[];skillList.replaceChildren();
+      skillTotal.textContent=s?.trainer?'正在读取技能…':'请先进入游戏。';
+      if(!s?.trainer)return;
+      if(!rows.length){filterSkills();return}
+      let names;
+      try{
+        await bootEngine();
+        names=(await call('skillLabels',{ids:[...new Set(rows.map(r=>r.id))],keys:[...new Set(rows.flatMap(r=>r.keys))]})).res;
+      }catch{}
+      if(run!==skillRun||trainerChanged(s,readSave()))return;
+      skillRows=rows.map(r=>{
+        const name=String(names?.mons?.[r.id]||'宝可梦'),moves=r.keys.map(k=>String(names?.moves?.[k]||k));
+        return {...r,name,moves,suffix:String(r.uid).slice(-6),search:[name,r.id,r.uid,...moves,...r.keys].join(' ').toLowerCase()};
+      }).sort((a,b)=>b.team-a.team||a.id-b.id);
+      filterSkills();
+      if(!names?.moves)skillTotal.textContent+=' · 暂用技能编号，点刷新重试';
+    }
+    skillQuery.oninput=filterSkills;
+    panel.querySelector('#mc-skill-refresh').onclick=()=>refreshSkills(readSave(),true);
+    panel.refreshSkills=refreshSkills;
     function activateTab(name, forceSub) {
       var isShinyGroup = name === 'dest' || name === 'eggs' || name === 'tower';
       if (isShinyGroup) {
@@ -801,6 +870,7 @@
       if (name === 'special' && !specialState && !specialTask.busy) computeSpecial();
       if (name === 'dex' && !dexState && !dexBusy) computeDex();
       if(name==='mega')computeMega();
+      if(name==='skills')refreshSkills(readSave());
       if(name==='family')familyPanel.refresh(true);
       if(name==='friends'){friendsAt=Date.now();friendsPanel.open()}
       if(name==='casino'){casinoAt=Date.now();casinoPanel.refresh(true)}
@@ -1070,23 +1140,18 @@
 
 
   function mintHelp(panel){
-    const opened=new Set();
     const selector='.day-note,.hub-caption,.pg-note,.pcp-note,.el-note,.of-help,#of-help,.pcp-swap-explain';
-    const selectorKey=el=>el.id||el.className+'|'+el.textContent.trim().replace(/[0-9,.]+/g,'#').slice(0,12);
     function collect(host){
       const groups=new Map();
       for(const el of host.querySelectorAll(selector)){
-        if(el.closest('.mint-help,button,summary,.day-totals,.mine-proof,#pcp-el-result,[role=status]')||el.querySelector('input,button,select,a,details')||
+        if(el.closest('.mint-help,#cc-results,button,summary,.day-totals,.mine-proof,#pcp-el-result,[role=status]')||el.querySelector('input,button,select,a,details')||
           /可行值|偏好命中|按新派遣|已达模型/.test(el.textContent)||el.matches('span,.day-warn')||el.hidden||el.textContent.trim().length<16||
           /^(历史最深|第\s*\d|原计划|已排|暂无|还没|本次留空|预计|搜索达到|当前状态|无法|请先|未找到|未能)/.test(el.textContent.trim()))continue;
         const parent=el.parentElement;
         const index=groups.get(parent);
         if(index&&index.nextElementSibling===el){index.append(el);continue}
-        const key=(el.closest('.pcp-body')?.id||'')+'|'+selectorKey(el);
         const fold=document.createElement('details'),summary=document.createElement('summary');
-        fold.className='mint-help';summary.textContent='说明';fold.append(summary);
-        fold.open=opened.has(key);
-        fold.ontoggle=()=>{if(fold.isConnected){if(fold.open)opened.add(key);else opened.delete(key)}};
+        fold.className='mint-help';summary.textContent='说明';summary.setAttribute('aria-haspopup','dialog');fold.append(summary);
         el.before(fold);fold.append(el);groups.set(parent,fold);
       }
     }
@@ -1125,6 +1190,7 @@
       if (uiPos.panelW) placePanelSize(panel, uiPos.panelW, uiPos.panelH || 400);
       else if (uiPos.panelH) placePanelHeight(panel, uiPos.panelH);
       if (!summary?.ok || readSave() !== saveData) refreshSummary();
+      if (panel.classList.contains('hub-at-home'))return;
       if (openTabs.dex && !dexState && !dexBusy) computeDex();
       if (openTabs.dest) showDestination();
     }
@@ -1930,7 +1996,7 @@
     }).join('');
     var note = '按异色图鉴排序：未解锁的排前面；再按捕捉率从低到高（可关闭）、超稀有、稀有度和名称排序。右侧标“未解锁”的还没有异色图鉴。';
     box.classList.toggle('min', !!nextMin);
-    box.innerHTML = '<div class="pcp-next-head"><b>下次闪光可刷取</b><span>' + list.length + ' 种精灵</span>' +
+    const nextHtml = '<div class="pcp-next-head"><b>下次闪光可刷取</b><span>' + list.length + ' 种精灵</span>' +
       '<span class="pcp-next-filters">'+filterBtn('next-absent','已解锁但未拥有',nextAbsent,'按实际遇到的异色形态筛选')+
       filterBtn('next-catch','只看可抓',nextCatchOnly)+filterBtn('next-rare','只看稀有/少见最终形态',nextRareOnly)+
       filterBtn('next-catchsort','捕捉率从低到高',nextCatchSort)+'</span>'+
@@ -1938,16 +2004,10 @@
       '<div class="pcp-next-body">' +
       '<div class="pcp-next-btns">' + btns + '</div>' +
       '<div class="pcp-next-note">' + note + '</div></div>';
-    box.hidden = false;
-    var nextBody = box.querySelector('.pcp-next-btns');
-    if (nextBody && keepNext) {
-      nextBody.scrollTop = keepNext;
-      requestAnimationFrame(function () {
-        requestAnimationFrame(function () {
-          try { nextBody.scrollTop = keepNext; } catch (err) {}
-        });
-      });
-    }
+    box.hidden=false;
+    updateIndicator(box,nextHtml);
+    const nextBody=box.querySelector('.pcp-next-btns');
+    if(nextBody&&keepNext&&nextBody!==oldBody)nextBody.scrollTop=keepNext;
   }
 
   function megaKey(s){
@@ -2270,11 +2330,12 @@
   function renderTable() {
     var wrap = document.getElementById('pcp-wrap');
     if (!wrap) return;
-    var keepTop = wrap.scrollTop || 0;
+    const keepTop=wrap.scrollTop,keepLeft=wrap.scrollLeft;
     if (targetState) { renderTarget(); return; }
     if (targetBusy) return;
     if (!rows.length) {
       renderNextBox();
+      wrap._table=null;
       wrap.innerHTML = '<div class="pcp-empty">' + (computing ? '计算中…' : '还没有结果，点“计算”。') + '</div>';
       renderFoot();
       return;
@@ -2323,7 +2384,7 @@
     var now = Date.now();
     var head = '<table class="pcp-table"><colgroup><col class="c-r"><col class="c-ch"><col class="c-place"><col class="c-cond"><col class="c-mon"><col class="c-catch"></colgroup><thead><tr><th>剩余</th><th>章节</th><th>地点</th><th>条件</th><th>闪光</th><th>捕获</th></tr></thead><tbody>';
     markRows = {};
-    var body = shown.map(function (r) {
+    const rowHTML = shown.map(function (r) {
       var rTxt = entryRange(r);
       var late = planMeta && distNow != null && r.rMin > distNow;
       var catchTxt = catchCell(r);
@@ -2336,15 +2397,17 @@
         '<td class="mon">' + iconImg(r.id,'mc-inline',true)+monName(r) + ' <small>Lv.' + r.level + (r.evo ? ' · 可进化' : '') + '</small></td>' +
         '<td>' + catchTxt + '<br>' + nanabTag(r) + '</td>' +
         '</tr>';
-    }).join('');
-    wrap.innerHTML = head + body + '</tbody></table>' + (list.length > shown.length ? '<div class="pcp-empty">还有 ' + (list.length - shown.length) + ' 条，用搜索缩小范围。</div>' : '');
-    wrap.scrollTop = keepTop;
-    if (keepTop) {
-      requestAnimationFrame(function () {
-        requestAnimationFrame(function () {
-          try { wrap.scrollTop = keepTop; } catch (err) {}
-        });
-      });
+    });
+    const more=list.length-shown.length;
+    const current=wrap._table;
+    if(current&&current.node===wrap.firstElementChild&&current.rows.length===rowHTML.length&&current.more===more){
+      const children=current.node.tBodies[0].rows;
+      for(let i=0;i<rowHTML.length;i++)if(current.rows[i]!==rowHTML[i])children[i].outerHTML=rowHTML[i];
+      current.rows=rowHTML;
+    }else{
+      wrap.innerHTML=head+rowHTML.join('')+'</tbody></table>'+(more?'<div class="pcp-empty">还有 '+more+' 条，用搜索缩小范围。</div>':'');
+      wrap._table={node:wrap.firstElementChild,rows:rowHTML,more};
+      wrap.scrollTop=keepTop;wrap.scrollLeft=keepLeft;
     }
     renderFoot(list.length);
   }
@@ -2352,12 +2415,13 @@
   function renderFoot(total) {
     var el = document.getElementById('pcp-foot');
     if (!el) return;
+    if(!planMeta||targetState)el._snapshot=null;
     if (targetState) { el.textContent = '未来闪搜索：' + targetState.query + (targetState.res && targetState.res.matches ? ' · 找到 ' + targetState.res.matches.length + ' 个' : ''); return; }
     if (!planMeta) { el.textContent = ''; return; }
     var live = planTiming(planMeta, summary).distance;
     var liveTxt = (live != null && live !== planMeta.distance) ? '（已实时扣减 ' + Math.max(0, planMeta.distance - live) + '）' : '';
     var phenomTxt = (planMeta.phenomItems && planMeta.phenomItems.length) ? ' · 本区现象道具 ' + planMeta.phenomItems.length + ' 个不占遭遇' : '';
-    el.innerHTML = fruitIcons((planMeta.berry ? '【星桃果方案】' : '【无星桃果】') + '  表中“剩余”为进章时的目标次数，悬浮条显示实际倒计时。同一次闪光可改选目标。索引 ' + planMeta.index + ' · 当前计数 ' + ((summary && summary.ok) ? summary.wildN : planMeta.wildN) + ' · 显示 ' + (total == null ? rows.length : total) + ' / ' + rows.length + ' 条' + liveTxt + phenomTxt);
+    updateIndicator(el,fruitIcons((planMeta.berry ? '【星桃果方案】' : '【无星桃果】') + '  表中“剩余”为进章时的目标次数，悬浮条显示实际倒计时。同一次闪光可改选目标。索引 ' + planMeta.index + ' · 当前计数 ' + ((summary && summary.ok) ? summary.wildN : planMeta.wildN) + ' · 显示 ' + (total == null ? rows.length : total) + ' / ' + rows.length + ' 条' + liveTxt + phenomTxt));
   }
 
   function fmtWindow(start, end) {
@@ -2384,7 +2448,7 @@
       if(openTabs.offline)offPanel?.refresh();
     }
     renderMarks(s, true);
-    if (summaryPending || routeTask.busy || Date.now() < retryAt) return;
+    syncOwner(s);
     if (!s) {
       if (saveData || summary) clearSummary('没有找到本地存档，请先进入游戏。');
       return;
@@ -2393,6 +2457,7 @@
 
     if(!ui?.hidden&&!atHome){
 
+      if(openTabs.skills)ui.refreshSkills(s);
       if(openTabs.family)familyPanel.refresh();
       if(openTabs.friends&&Date.now()-friendsAt>5000){friendsAt=Date.now();friendsPanel.refresh()}
       if(openTabs.casino&&Date.now()-casinoAt>1300){casinoAt=Date.now();casinoPanel.refresh()}
@@ -2403,6 +2468,7 @@
     if ((openTabs.eggs || openTabs.tower || openTabs.training) && !ui?.hidden && !atHome) {
       growthPanel.poll(s, openTabs.eggs ? 'eggs' : openTabs.tower ? 'tower' : 'training');
     }
+    if (summaryPending || routeTask.busy || Date.now() < retryAt) return;
     if (summary && Date.now() - lastSummaryAt < 15000) {
       if (s === saveData) return;
       const a = s.adv, prev = saveData.adv;

@@ -109,13 +109,16 @@
       if(!ranks.open)return;
       const ticketKey=[Math.floor(Date.now()/60000),who(),shiny.checked,rankScope.value,rankTab].join('|');
       if(!force&&ticketKey===rankKey)return;
-      rankKey=ticketKey;rankLimit=16;rankData=null;
+      const passive=!force&&!!rankData;
+      rankKey=ticketKey;
+      if(!passive){rankLimit=16;rankData=null}
       const ticket=++rankTicket;
-      rankBody.textContent='正在按同档目标计算…';
+      if(!passive)rankBody.textContent='正在按同档目标计算…';
       $('rank-tabs').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===rankTab)));
       const data=await ask({ranking:true,idx:rankTab,scope:rankScope.value,missing:rankScope.value==='missing',shiny:shiny.checked});
       if(!sources)try{sources=await wildSources()}catch{}
       if(ticket!==rankTicket||!ranks.open)return;
+      if(passive&&JSON.stringify(data)===JSON.stringify(rankData))return;
       rankData=data;renderRank();
     }
     labels.forEach((label,idx)=>{const b=el('button',label);b.onclick=()=>{rankTab=idx;$('rank-filter').value='';void loadRank(true)};$('rank-tabs').append(b)});
@@ -285,7 +288,7 @@
     function who(){const t=readSave()?.trainer;return t?t.since+':'+t.id:''}
     async function refresh(force=false){
       const key=who(),changed=key!==owner;
-      if(changed){owner=key;detailWant=0;focusTier=0;scopeMode='missing';$('tiers').replaceChildren();rows=[];items=[];lastData=null;shiny.checked=true;$('safe').checked=false;query.value='';limit=20;stamp='';current.replaceChildren();summary.replaceChildren();list.replaceChildren();renderScopes(null)}
+      if(changed){rankTicket++;rankKey='';rankData=sources=null;rankBody.replaceChildren();owner=key;detailWant=0;focusTier=0;scopeMode='missing';$('tiers').replaceChildren();rows=[];items=[];lastData=null;shiny.checked=true;$('safe').checked=false;query.value='';limit=20;stamp='';current.replaceChildren();summary.replaceChildren();list.replaceChildren();renderScopes(null)}
       if(!force&&!changed&&busy)return;
       const ticket=++request;busy=true;
       const data=await ask({shiny:shiny.checked,scope:scopeMode,want:detailWant});

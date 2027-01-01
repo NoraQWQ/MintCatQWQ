@@ -23,6 +23,11 @@ function createPCPEngineHandlers(window,engine) {
   }
 
   const handlers = new Map([
+    ['skillLabels',({ids,keys})=>{
+      const {Game,MOVES}=engine.ns;
+      const labels=(dict,list)=>Object.fromEntries(list.map(k=>[k,Object.hasOwn(dict,k)?dict[k]?.name||k:k]));
+      return {mons:labels(Game.DEX,ids),moves:labels(MOVES,keys)};
+    }],
     ['pachiShop',m=>{
       const {Game:G,CONFIG:cfg,ITEM_NAMES:names}=engine.ns;
       let result;

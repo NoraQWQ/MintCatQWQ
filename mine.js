@@ -356,7 +356,7 @@ function mount(readSave,iconImg){
     }
     const tierHint='先比全天至尊和传说，再保双至尊、尽量每趟有晶洞，之后比较稀有、少见、常见和其他物品。';
     const shardText=r=>'直掉 '+count(Math.round(r.shards))+' · 含晶洞估值约 '+count(Math.round(r.shardEq))+' 碎片';
-    let strategy='price',weights=[2000,100,100],mu=false;
+    let strategy='price',weights=[2000,100,100,0,0,0],mu=false;
     let goal='supreme';
     let verify='off',autoPause=true;
     const proofHint='依次比较至尊、传说、稀有、少见、常见，再看糖果和其他物品。';
@@ -367,12 +367,12 @@ function mount(readSave,iconImg){
         choice(mode,title,verify===k,running,()=>{verify=k;stamp='';void perform('filter')});
       if(goal==='supreme'){
         const strategyBox=create('div',null,'mint-grid mine-strategy');
-        for(const [k,title] of [['price','高战 · 定价'],['points','低战 · 积分']])
+        for(const [k,title] of [['price','定价'],['points','积分']])
           choice(strategyBox,title,strategy===k,running,()=>{strategy=k;stamp='';void perform('filter')});
         const muBtn=create('button','省时折算 · 10 小时抵 1 传说','mint-choice mine-mu-btn'+(strategy==='points'?' is-dim':''));
         muBtn.type='button';muBtn.disabled=running;
         muBtn.setAttribute('aria-pressed',String(strategy==='price'&&mu));
-        muBtn.title='高战定价模式：每省 10 小时约抵 1 传说；当前为低战积分模式时点击可切回高战并开启';
+        muBtn.title='每省 10 小时折算 1 传说，点击切回定价并开启';
         muBtn.onclick=()=>{
           if(strategy==='points'){strategy='price';mu=true}
           else mu=!mu;
@@ -380,14 +380,15 @@ function mount(readSave,iconImg){
         };
         strategyBox.append(muBtn);
         card.append(strategyBox);
+        card.append(create('div',strategy==='points'?'积分按各项数量乘分值求和，先给高分趟次分配队员。分值填 0 不计分，同分再比较至尊和传说。':'定价优先比较至尊，再比较传说。计算主力被占用的代价，把抢手队员留给更需要他们的趟次。','day-note'));
         if(strategy==='points'){
           const bar=create('div',null,'mine-weights');
-          ['至尊','传说','神奇糖果'].forEach((t,i)=>{
+          ['至尊','传说','神奇糖果','稀有','少见','常见'].forEach((t,i)=>{
             const label=create('label',t),el=create('input');el.type='number';el.min=0;el.max=99999;el.step=1;el.disabled=running;
             el.value=weights[i];el.onchange=()=>{el.value=weights[i]=Math.min(99999,Math.max(0,Math.round(Number(el.value)||0)));stamp='';void perform('filter')};
             label.append(el);bar.append(label);
           });
-          card.append(bar,create('div','每件按上方分值计算，优先分配高分趟次。','day-note'));
+          card.append(bar);
         }
       }
       card.append(mode);
@@ -746,7 +747,7 @@ function mount(readSave,iconImg){
       const note=(s,cls='day-note')=>card.append(create('div',s,cls));
       if(d?.engine){
         const {level,mode,played,hits,teams,weights:w}=d.engine;
-        note((mode==='points'?'低战 · '+(d.loot[4]*w[0]+d.loot[3]*w[1]+d.loot[9]*w[2]).toFixed(1)+' 分':'高战 · 定价')+' · '+['原生','缓存','同步'][level]+' · '+teams+' 队 · 实测 '+played+' · 复用 '+hits,'day-meta');
+        note((mode==='points'?'积分 · '+(d.loot[4]*w[0]+d.loot[3]*w[1]+d.loot[9]*w[2]+d.loot[2]*(w[3]||0)+d.loot[1]*(w[4]||0)+d.loot[0]*(w[5]||0)).toFixed(1)+' 分':'定价')+' · '+['原生','缓存','同步'][level]+' · '+teams+' 队 · 实测 '+played+' · 复用 '+hits,'day-meta');
       }
       if(selected)note('正在查看已保存的排程，时间和队员以保存时为准。再次点击所选方案可返回。','day-meta');
       if(tomorrow)note('预排 '+d.day+' · 按游戏日重置并收回在途队伍后出发。按当前仓库和好友估算，届时请核对矿道、队员及掉落。','day-meta');

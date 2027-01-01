@@ -711,7 +711,7 @@
     'use strict';
     const {party, trips, themes, shown, base, sky, weights, mu, mode, banned}=input;
     const weighted=mode==='points', n=trips.length, top=party.length;
-    const value=g=>g[4]*weights[0]+g[3]*weights[1]+g[9]*weights[2];
+    const value=g=>g[4]*weights[0]+g[3]*weights[1]+g[9]*weights[2]+g[2]*(weights[3]||0)+g[1]*(weights[4]||0)+g[0]*(weights[5]||0);
     const options=trips.map(list=>{
       const a=list.slice().sort((x,y)=>weighted?value(y.goods)-value(x.goods)||x.start-y.start:
         y.supreme-x.supreme||y.legend-x.legend||y.start-x.start);
