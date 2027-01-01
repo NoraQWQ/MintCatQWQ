@@ -22,18 +22,29 @@ function createMineSolver(){
   // and queue. Distinct occupied slots then exclude mutually exclusive
   // outcomes for each theme. Named duplicates share a single slot object.
   function tunnelOdds(all, fields, queued, unit) {
-    const fixed = all.map((t,i) => ({w: all.map((_,j) => i === j ? unit : 0n), order:0}));
+    // Share immutable marginal weights only. Separate draws still need
+    // separate objects and their own dependencies for conditional odds.
+    const draws=new Map();
+    let serial=all.length;
+    const fixed = all.map((t,i) => ({id:i,w: all.map((_,j) => i === j ? unit : 0n), order:0}));
     const named = t => fixed[all.indexOf(t)] || null;
     const f = fields.map(named), q = queued.map(named);
     function draw(field, queue) {
       const blocked = [...new Set([...field,...queue].filter(Boolean))];
+      const key=blocked.map(x=>x.id).sort((a,b)=>a-b).join(',');
+      const order=1+Math.max(0,...blocked.map(x=>x.order));
+      const cached=draws.get(key);
+      if(cached)return {id:cached.id,w:cached.w,count:cached.count,blocked,order};
       const count = BigInt(all.length - blocked.length);
       const w = all.map((_,i) => {
         let free = unit;
         for (const x of blocked) free -= x.w[i];
         return free / count;
       });
-      return {w,blocked,count,order:1+Math.max(0,...blocked.map(x=>x.order))};
+      const id=serial++;
+      if(draws.size>=8192)draws.clear();
+      draws.set(key,{id,w,count});
+      return {id,w,blocked,count,order};
     }
     // Only the selected schedule needs conditional next-theme lists.
     // For two variables, condition on the earlier one and apply the same
@@ -83,7 +94,7 @@ function createMineSolver(){
           return state(field,queue);
         },
         draws:b=>follow(f[b],q[b]),
-        key:()=>[...f,...q].map(x=>x?x.w.join('.'):'-').join('/')
+        key:()=>[...f,...q].map(x=>x?x.id:'-').join('/')
       };
     }
     for(let i=0;i<f.length;i++)if(!f[i])f[i]=draw(f,q);
@@ -190,31 +201,47 @@ function createMineSolver(){
     }
   }
   function choice(model,node,slot,row,group){
-    let mask=new Int32Array(node.used.length),ms=0,score=zeros(),minS=null,minL=null;
-    const ids=[];
-    for(const t of slot.ts){
-      const a=row[t];
+    let mask,ms=0,score,ids;
+    if(slot.ts.length===1){
+      const a=row[slot.ts[0]];
       if(!a||overlaps(a.mask,node.used)||slot.at+a.ms>model.limit)return null;
-      mask=union(mask,a.mask);ms=Math.max(ms,a.ms);ids.push(a.id);
-      if(minS==null||a.loot[4]<minS)minS=a.loot[4];
-      if(minL==null||a.loot[3]<minL)minL=a.loot[3];
-      for(let i=0;i<score.length;i++)score[i]+=a.score[i]*slot.weights[t];
+      mask=a.mask;ms=a.ms;ids=[a.id];
+      score=add(node.score,a.weighted??=a.score.map(n=>n*model.one));
+    }else{
+      // Check every possible theme before doing any large integer products.
+      for(const t of slot.ts){
+        const a=row[t];
+        if(!a||overlaps(a.mask,node.used)||slot.at+a.ms>model.limit)return null;
+      }
+      let minS=Infinity,minL=Infinity;
+      score=node.score.slice();ids=[];
+      for(const t of slot.ts){
+        const a=row[t],w=slot.weights[t];
+        if(!mask)mask=a.mask;else if(mask!==a.mask)mask=union(mask,a.mask);
+        ms=Math.max(ms,a.ms);ids.push(a.id);
+        minS=Math.min(minS,a.loot[4]);minL=Math.min(minL,a.loot[3]);
+        for(let i=0;i<score.length;i++){
+          if(i>=10&&i<=12)continue;
+          const v=a.score[i];
+          if(v)score[i]+=v===1n?w:v*w;
+        }
+      }
+      score[10]+=BigInt(minS)*model.one;score[11]+=BigInt(minL)*model.one;
     }
-    score[10]=BigInt(minS)*model.one;score[11]=BigInt(minL)*model.one;
     const end=slot.at+ms,finish=Math.max(end,node.finish);
-    score=add(node.score,score);score[12]=-BigInt(finish)*model.one;
+    score[12]=-BigInt(finish)*model.one;
     return {slot,group,ids,mask,end,finish,score};
   }
   function advance(model,node,c){
     const {slot:s,ids,group,end,finish,score}=c;
     const i=node.steps.length, bays=s.bays.slice();
     bays[s.b]={i:s.b,busy:true,ready:end,order:i};
-    const step={at:s.at,end,bay:s.b,ids,group,weights:s.ts.map(t=>s.weights[t].toString())};
-    return {bays,used:union(node.used,c.mask),at:s.at,finish,score,steps:node.steps.concat(step),pending:s};
+    const step={at:s.at,end,bay:s.b,ids,group,weights:s.ts.map(t=>s.weights[t])};
+    return {bays,used:c.used||union(node.used,c.mask),cap:c.cap,at:s.at,finish,score,steps:node.steps.concat(step),pending:s};
   }
   function materialize(model,node){
     const s=node.pending;if(!s)return;
-    node.worlds=s.worlds.send?s.worlds.send(s.b):merge(s.worlds.flatMap(w=>roll(model.all,w,s.b,true)));
+    node.worlds=s.sent??=s.worlds.send?s.worlds.send(s.b):merge(s.worlds.flatMap(w=>roll(model.all,w,s.b,true)));
     node.pending=null;
   }
   function optimize(input,opts={}){
@@ -228,10 +255,11 @@ function createMineSolver(){
     // Expected geode counts use the same integer denominator as the solver.
     // Opening k+f geodes contributes the first k hits and fraction f of the next.
     const pref=input.preference;
+    const weights=pref?.weights?.map(BigInt);
     function project(score){
       if(!pref)return score;
       if(pref.weights){
-        const [u,l,c]=pref.weights.map(BigInt);
+        const [u,l,c]=weights;
         return [score[0]*u+score[1]*l+score[15]*c,...score];
       }
       if(pref.mu)return [score[0],score[1]*36000000n+score[13],...score];
@@ -262,7 +290,14 @@ function createMineSolver(){
     let best=model.initial,states=0,cuts=0,hits=0,ops=0,progressAt=clock(),interrupted=false;
     const stop={},seen=new Map();
     function accept(node){
-      if(compare(node.score,best.score)>0)best=node;
+      if(compare(node.score,best.score)<=0)return;
+      // Only the objective and actual rewards reset the idle timer. Later
+      // tie-breakers (slot use, duration or roster power) still select best.
+      if(opts.onGain){
+        const a=project(node.score),b=project(best.score);
+        if(!best.steps.length||a.some((n,i)=>i<a.length-node.score.length+7&&n!==b[i]))opts.onGain();
+      }
+      best=node;
     }
     // Relax bay and time conflicts, but retain roster exclusion. In every
     // realized route a member can be dispatched only once. Thus even with
@@ -320,12 +355,115 @@ function createMineSolver(){
     // Start with a sparse top-tier relaxation so cases with many ordinary
     // geodes still get a strong bound. Only use tighter refinements.
     const rare=!pref&&packing(2,9000),allGrades=!pref&&packing(5,20000);
-    function bound(score,i,used){
-      // A lexicographic supreme-only relaxation is unsafe for an attribute target.
-      if(pref)return add(score,suffix[i]);
-      return allGrades(score,i,used,rare(score,i,used));
+    // Only members still referenced by the suffix can cause a conflict.
+    // Cache the remaining ceiling, never an incumbent-dependent rejection.
+    const linear=!pref||pref.weights||pref.mu||pref.balanced;
+    const future=[model.initial.used],limits=trips.map(()=>new Map());
+    const ranked=trips.map(trip=>{
+      const byMask=new Map();
+      if(linear)for(const choices of trip.byTheme)for(const a of choices){
+        if(a.ms>model.limit)continue;
+        const prior=byMask.get(a.mask);
+        if(!prior||compare(a.score,prior.score)>0)byMask.set(a.mask,a);
+      }
+      return [...byMask.values()].sort((a,b)=>compare(b.score,a.score));
+    });
+    for(let i=trips.length-1;i>=0;i--){
+      const mask=future[0].slice();
+      for(const list of trips[i].byTheme)for(const a of list)
+        for(let j=0;j<mask.length;j++)mask[j]|=a.mask[j];
+      future.unshift(mask);
     }
-    const rootCap=bound(zeros(),0,model.initial.used);
+    function remaining(i,used){
+      if(i===trips.length)return suffix[i];
+      const relevant=intersection(used,future[i]),key=relevant.join(','),memo=limits[i];
+      const cached=memo.get(key);
+      if(cached)return cached;
+      // Each future action must avoid the already reserved roster. Ignore
+      // conflicts BETWEEN future trips and grant perfect theme information.
+      // This upper bound stays valid after the packing memo fills. Stop is
+      // always legal, including when the time-adjusted value is negative.
+      const free=zeros(),none=zeros();
+      for(let j=i;j<trips.length;j++){
+        const list=ranked[j];
+        let k=0;
+        while(k<list.length&&overlaps(list[k].mask,relevant))k++;
+        if(k===list.length)break;
+        const a=list[k];
+        if(pref?.mu&&compare(a.score,none)<0)continue;
+        for(let n=0;n<free.length;n++)free[n]+=a.score[n];
+      }
+      let result=free.map(n=>n*one);
+      if(!pref){
+        const packed=allGrades(none,i,relevant,rare(none,i,relevant));
+        if(cmp(packed,result)<0)result=packed;
+      }
+      if(memo.size>=2048)memo.clear();
+      memo.set(key,result);
+      return result;
+    }
+    // A dispatch can consume a known field (or the pending name in a
+    // busy bay) at most once. A fresh draw excludes at most 2B-1 names,
+    // so no theme has probability above 1/K, K = themes - 2B + 1.
+    // Maximizing over all distributions satisfying that cap gives the
+    // average of the K best themes. Grant arbitrary access to future
+    // draws and ignore team and timing conflicts in this relaxation.
+    const K=model.all.length-2*model.initial.bays.length+1;
+    const useDrawBound=!!(linear&&K>1&&model.initial.worlds.f);
+    const drawMemo=trips.map(()=>new Map()),zero=zeros();
+    function named(bays,worlds,skip){
+      let bits=0;
+      for(const b of bays){
+        if(b.i===skip)continue;
+        const x=b.busy?worlds.q[b.i]:worlds.f[b.i];
+        if(x&&!x.order)bits|=1<<x.id;
+      }
+      return bits;
+    }
+    const ceilings=useDrawBound&&trips.map((trip,i)=>{
+      const single=trip.byTheme.map(list=>{
+        let best=null;
+        for(const a of list)if(a.ms<=model.limit&&(!best||compare(a.score,best.score)>0))best=a;
+        return best;
+      });
+      let draw=zero;
+      // The last dispatch under the default objective can choose a
+      // different team for each revealed theme. All other trips must
+      // cover the entire support with one candidate group.
+      const rows=!pref&&i===trips.length-1?[single]:trip.rows;
+      for(const row of rows){
+        const candidates=row.filter(a=>a&&a.ms<=model.limit);
+        if(candidates.length<K)continue;
+        candidates.sort((a,b)=>compare(b.score,a.score));
+        const total=zeros();
+        for(let j=0;j<K;j++)for(let k=0;k<total.length;k++)total[k]+=candidates[j].score[k];
+        if(compare(total,draw)>0)draw=total;
+      }
+      const unit=one/BigInt(K);
+      return {fixed:single.map(a=>a&&a.score.map(n=>n*one)),fresh:draw.map(n=>n*unit)};
+    });
+    function drawBound(i,bits){
+      if(i===trips.length)return zero;
+      const memo=drawMemo[i];
+      if(memo.has(bits))return memo.get(bits);
+      const {fresh,fixed}=ceilings[i];
+      let best=add(fresh,drawBound(i+1,bits));
+      for(let m=bits;m;m&=m-1){
+        const bit=m&-m,v=fixed[31-Math.clz32(bit)];
+        if(!v)continue;
+        const cap=add(v,drawBound(i+1,bits^bit));
+        if(compare(cap,best)>0)best=cap;
+      }
+      memo.set(bits,best);
+      return best;
+    }
+    function bound(score,i,used,draw){
+      // A gem attribute target depends on the accumulated opening index.
+      const limit=linear?remaining(i,used):suffix[i];
+      return add(score,draw&&compare(draw,limit)<0?draw:limit);
+    }
+    const rootCap=bound(zeros(),0,model.initial.used,useDrawBound&&
+      drawBound(0,named(model.initial.bays,model.initial.worlds,-1)));
     let published;
     let lastPath=null;
     function update(){
@@ -342,7 +480,7 @@ function createMineSolver(){
       if((++ops&63)!==1)return;
       const now=clock();
       if(now>=endTime||opts.cancel?.())throw stop;
-      if(now-progressAt>150){
+      if(now-progressAt>=350){
         update();
         progressAt=now;
       }
@@ -406,6 +544,23 @@ function createMineSolver(){
     // At the final dispatch the bay is chosen before the draw. Once its
     // theme is known, the best legal lineup and start can differ per theme.
     // Earlier dispatches reserve the union of each template's team members.
+    // Rows which miss a possible theme cannot form a guaranteed dispatch.
+    // Reuse the intersection for every slot with this support. Deduplicate
+    // only identical action IDs, preserving the original group for replay.
+    function eligible(trip,ts){
+      const support=ts.reduce((m,t)=>m|(1<<t),0);
+      const cache=trip.cache??=new Map();
+      if(cache.has(support))return cache.get(support);
+      const out=[],seenIds=new Set();
+      for(let j=0;j<trip.rows.length;j++){
+        const row=trip.rows[j];
+        if(ts.some(t=>!row[t]))continue;
+        const key=ts.length===1?row[ts[0]].id:ts.map(t=>row[t].id).join(',');
+        if(!seenIds.has(key)){seenIds.add(key);out.push(j)}
+      }
+      if(cache.size>=256)cache.clear();
+      cache.set(support,out);return out;
+    }
     function* branches(node){
       const i=node.steps.length,trip=trips[i],last=i===trips.length-1;
       const choices=[];
@@ -424,35 +579,43 @@ function createMineSolver(){
           if(c)choices.push(c);
           continue;
         }
-        const duplicate=new Set();
-        for(let j=0;j<trip.rows.length;j++){
+        const draw=!last&&useDrawBound&&drawBound(i+1,named(slot.bays,slot.worlds,slot.b));
+        for(const j of eligible(trip,slot.ts)){
           if(check(true))yield;
-          const row=trip.rows[j],c=choice(model,node,slot,row,j);
+          const c=choice(model,node,slot,trip.rows[j],j);
           if(!c)continue;
-          const key=c.ids.join(',');
-          if(duplicate.has(key))continue;
-          duplicate.add(key);choices.push(c);
+          if(!last){
+            if(draw&&compare(add(c.score,draw),best.score)<=0){cuts++;continue}
+            c.used=union(node.used,c.mask);
+            c.cap=bound(c.score,i+1,c.used,draw);
+            if(compare(c.cap,best.score)<=0){cuts++;continue}
+          }
+          choices.push(c);
         }
       }
-      if(!last)for(const c of choices){
-        if(check(true))yield;c.cap=bound(c.score,i+1,union(node.used,c.mask));
-      }
       choices.sort((a,b)=>compare(b.cap||b.score,a.cap||a.score)||compare(b.score,a.score));
-      for(const c of choices)yield advance(model,node,c);
+      for(const c of choices){
+        // Better siblings may have raised the incumbent since sorting.
+        // Every remaining sibling has an equal or smaller ceiling.
+        if(compare(c.cap||c.score,best.score)<=0){cuts++;break}
+        yield advance(model,node,c);
+      }
     }
     function* explore(node){
       accept(node);
       const i=node.steps.length;
       if(i===trips.length)return;
-      if(compare(bound(node.score,i,node.used),best.score)<=0){cuts++;return}
+      if(compare(node.cap||rootCap,best.score)<=0){cuts++;return}
       if(states>=cap||clock()>=endTime)throw stop;
       states++;
-      if(i>0&&seen.size<12000){
+      if(i>0){
         materialize(model,node);
-        const key=[i,node.used,node.at,node.finish,node.bays.map(b=>[b.ready,b.order,Number(b.busy)]).flat().join(','),
+        const key=[i,intersection(node.used,future[i]),node.at,node.finish,node.bays.map(b=>b.busy?b.ready+'/'+b.order:'-').join(','),
           node.worlds.key?node.worlds.key():node.worlds.map(w=>w.f.join('.')+'/'+w.q.join('.')+'/'+w.p).join('|'),pref?node.score.slice(0,5).join(','):''].join(':');
         const old=seen.get(key);
         if(old&&compare(old,node.score)>=0){hits++;return}
+        // Bounded rolling cache. Eviction only causes extra search.
+        if(seen.size>=12000)seen.clear();
         seen.set(key,node.score);
       }
       for(const child of branches(node)){
@@ -465,7 +628,7 @@ function createMineSolver(){
     function report(interrupted){
     // Derive visible follow-up themes only for the returned schedule.
     let cursor=model.initial;
-    const output=best.steps.map(step=>({...step}));
+    const output=best.steps.map(step=>({...step,weights:step.weights.map(String)}));
     for(const step of output){
       materialize(model,cursor);
       const slot=[...slots(model,cursor,()=>{})].find(s=>s.b===step.bay&&s.at===step.at);

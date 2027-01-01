@@ -79,17 +79,16 @@ function pair(e){
          ugJob.stage=(p.phase==='seed'?'试算初始队伍，拟合楼层':p.phase==='fill'?'补全待抽矿道分支':p.phase==='solve'?'整理最优路线':ugJob.scope.mode==='points'?'按积分分配队伍':'比较稀缺队员与起点')+detail;
          return;
        }
-       if(p.paused){await holdPlan(ugJob,p.result);return}
+       if(p.paused){
+         ugJob.pausing=true;
+         ugJob.autoPaused=!!p.automatic;
+         ugJob.searchStats=readStats(p.result,p);
+         await holdPlan(ugJob,p.result);return;
+       }
        ugJob.ready=!!p.ready;
        if(p.path&&ugJob.describeDeep)ugJob.planHint=ugJob.describeDeep(p.path);
-       if(ugJob.scope.verify==='sample'){
-         const basePct=Math.max(ugJob.pct||88,88);
-         ugJob.pct=Math.min(99,Math.max(basePct,88+11*(1-1/(1+(p.states||0)/600))));
-       }
-       const tied=p.lower[0]===p.upper[0];
-     if(ugJob.scope.goal!=='supreme'){ugJob.stage='验证偏好收益 · 已搜索 '+p.states+' 个状态';return}
-       ugJob.stage='搜索 '+p.states+' 个状态 · 至尊 '+p.lower[0].toFixed(2)+
-         (tied?' 已达上界 · 传说 '+p.lower[1].toFixed(2)+' 至 '+p.upper[1].toFixed(2):' 至 '+p.upper[0].toFixed(2));
+       ugJob.searchStats=readStats(p,p);
+       ugJob.stage='正在验证候选排程';
        return;
      }
      if(cb){ugSbPending.delete(m.simReply);cb(m)}return;
@@ -136,8 +135,9 @@ function pair(e){
           const job=ugJob;
           if(job.valid()){
             job.startedAt+=Date.now()-job.paused;
-            job.paused=0;job.pausing=false;notice='';
-            if(job.verifying)port.postMessage({proofControl:'resume'});
+            job.paused=0;job.pausing=false;job.autoPaused=false;notice='';
+            job.scope.autoPause=m.autoPause!==false;
+            if(job.verifying)port.postMessage({proofControl:'resume',autoPause:job.scope.autoPause});
             job.release?.();job.gate=job.release=null;
           }
         }
@@ -160,7 +160,7 @@ function pair(e){
         const scanTrips=Number.isInteger(m.scanTrips)&&m.scanTrips>=5&&m.scanTrips<=50?m.scanTrips:10;
         const mode=m.strategy==='points'?'points':'price',mu=mode==='price'&&m.mu===true;
         const weights=[2000,100,100].map((x,k)=>Number.isInteger(m.weights?.[k])?Math.max(0,Math.min(99999,m.weights[k])):x);
-        const scope={scanDepth,scanTrips,quality,type,until,verify,mode,mu,weights,stamp:JSON.stringify([quality,type,scanDepth,until,verify,mode,mu,weights])};
+        const scope={scanDepth,scanTrips,quality,type,until,verify,mode,mu,weights,autoPause:m.autoPause!==false,stamp:JSON.stringify([quality,type,scanDepth,until,verify,mode,mu,weights])};
         scope.goal=m.goal==='supreme'?'supreme':quality===-1&&!type?'balanced':'pick';scope.stamp+=scope.goal;
         if(op==='daily'&&ugOpen()){
           void startSearch(op,{...scope,tomorrow:m.tomorrow===true});
@@ -376,6 +376,9 @@ window.addEventListener('message',pair);
     }
     if(ugJob===job)ugJob=null;
     lastSnapKey='';
+  }
+  function readStats(row,p){
+    return {states:row.states,speed:p.speed,idleMs:p.idleMs,lower:row.lower.slice(0,2),upper:row.upper.slice(0,2)};
   }
   async function holdPlan(job,result){
     if(job!==ugJob||!job.pausing||job.stop)return;
@@ -3029,6 +3032,7 @@ window.addEventListener('message',pair);
           if(job.gate)await job.gate;
           if(job.stop)throw Error('stopped');
           job.verifying=true;
+          problem.autoPause=job.scope.autoPause;
           job.describeDeep=path=>{
             let top=null;
             for(const [i,step] of path.entries())for(const id of step.ids){
@@ -3047,7 +3051,7 @@ window.addEventListener('message',pair);
             return report(x.route,origin,x.proof,x.benchmark,0,true);
           };
           try{return await ugSbCall('proof',{problem})}
-          finally{job.verifying=false;job.report=quickReport;job.pausing=false}
+          finally{job.verifying=false;job.searchStats=null;job.report=quickReport;job.pausing=false}
         }
         let result=await verifyTable();
         if(job.stop)throw Error('stopped');
@@ -3234,7 +3238,7 @@ window.addEventListener('message',pair);
     // is only for display and dispatch checks, never for resuming a proof.
     const daily=view&&(view.baseline!=null||view.day===st.day||view.day===future?.day)?view:null;
     const valid=!!daily&&(!ugJob||ugJob.paused)&&daily.sig===dayKey(future||st,scope);
-    const controls={deepHint:ugJob?.planHint||ugJob?.deepHint||'',paused:!!ugJob?.paused,pausing:!!ugJob?.pausing,sampling:ugJob?.scope.verify==='sample',tomorrow:!!ugJob?.scope.tomorrow};
+    const controls={searchStats:ugJob?.searchStats||null,autoPaused:!!ugJob?.autoPaused,deepHint:ugJob?.planHint||ugJob?.deepHint||'',paused:!!ugJob?.paused,pausing:!!ugJob?.pausing,sampling:ugJob?.scope.verify==='sample',tomorrow:!!ugJob?.scope.tomorrow};
     const pct=ugJob&&!ugJob.paused?Math.max(1,Math.min(99,Math.round(ugJob.pct!=null?ugJob.pct:100*ugJob.done/Math.max(1,ugJob.total)))):null;
     const snapKey=JSON.stringify([
       owner,!!NS.Cloud?.eggServer,st.day,st.left,st.perDay,st.U.n,st.best,st.deepest,st.starts,scope.scanTrips,S.fossilN,

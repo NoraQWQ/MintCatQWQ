@@ -1223,30 +1223,59 @@
   // A worker can process controls only between slices. Pausing retains
   // the branch stack, bounds, seen states and best route in this worker.
   function proofWorker(search){
-    let it,report,pump,paused=false,pausedAt=0,waited=0;
+    // Keep the generator and its exact incumbent inside this worker. Neither
+    // the idle threshold nor reporting depends on the panel being visible.
+    const idleLimit=5*60*1000;
+    let it,report,pump,pausedAt=null,waited=0,autoPause=true;
+    let lastGain=null,resumed=0,sampleAt=0,sampleStates=0,speed=0;
+    const active=()=> (pausedAt??performance.now())-waited;
+    function stats(states){
+      const now=active(),elapsed=now-sampleAt;
+      if(elapsed>=1000){
+        speed=Math.round((states-sampleStates)*1000/elapsed);
+        sampleAt=now;sampleStates=states;
+      }
+      return {speed,idleMs:lastGain===null?null:Math.max(0,now-lastGain)};
+    }
+    function pause(automatic){
+      if(pausedAt!==null||!report)return;
+      clearTimeout(pump);pausedAt=performance.now();
+      const result=report();
+      result.ms=Math.max(0,result.ms-waited);
+      result.manual=true;
+      postMessage({p:{...stats(result.states),paused:true,automatic,result}});
+    }
     function step(){
-      if(paused)return;
+      if(pausedAt!==null)return;
       try{
         const next=it.next();
-        if(!next.done){pump=setTimeout(step,0);return}
-        next.value.ms=Math.max(0,next.value.ms-waited);
-        postMessage({result:next.value});
+        if(next.done){
+          next.value.ms=Math.max(0,next.value.ms-waited);
+          postMessage({result:next.value});return;
+        }
+        if(autoPause&&lastGain!==null&&active()-Math.max(lastGain,resumed)>=idleLimit){
+          pause(true);return;
+        }
+        pump=setTimeout(step,0);
       }catch{postMessage({failed:true})}
     }
     self.onmessage=({data})=>{
       if(data==='pause'){
-        if(!paused&&report){
-          clearTimeout(pump);paused=true;pausedAt=performance.now();
-          try{
-            const result=report();
-            result.ms=Math.max(0,result.ms-waited);
-            postMessage({p:{paused:true,result}});
-          }catch{postMessage({failed:true})}
+        try{pause(false)}catch{postMessage({failed:true})}
+      }else if(data==='resume'||data?.resume){
+        if(pausedAt!==null){
+          if(typeof data.autoPause==='boolean')autoPause=data.autoPause;
+          waited+=performance.now()-pausedAt;pausedAt=null;
+          resumed=active();step();
         }
-      }else if(data==='resume'){
-        if(paused){waited+=performance.now()-pausedAt;paused=false;step()}
       }else{
-        it=search(data,{progress:p=>postMessage({p}),onPauseReport:fn=>{report=fn}});
+        autoPause=data.autoPause!==false;
+        sampleAt=active();
+        it=search(data,{
+          progress:p=>postMessage({p:{...p,...stats(p.states)}}),
+          onGain:()=>{lastGain=active()},
+          onPauseReport:fn=>{report=fn}
+        });
         step();
       }
     };
@@ -1277,7 +1306,7 @@
   async function handleMessage(port, msg) {
     const { id, type } = msg || {};
     const reply = (ok, data, error) => port.postMessage({ id, ok, data, error });
-    if(type==='pause-proof'||type==='resume-proof'){runningProof?.control(type.split('-')[0]);return}
+    if(type==='pause-proof'||type==='resume-proof'){runningProof?.control(type==='pause-proof'?'pause':{resume:true,autoPause:msg.autoPause});return}
     if(type==='front'){
       try{reply(true,await pipeline(msg.input,p=>port.postMessage({id,proofProgress:p})))}catch(e){reply(false,null,String(e))}return;
     }

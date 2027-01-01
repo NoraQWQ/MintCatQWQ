@@ -97,7 +97,7 @@
   let seq=0;
   port.onmessage=async({data:m})=>{
     if(m.ready)return;
-    if(m.proofControl==='pause'||m.proofControl==='resume'){sbPort?.postMessage({type:m.proofControl+'-proof'});return}
+    if(m.proofControl==='pause'||m.proofControl==='resume'){sbPort?.postMessage({type:m.proofControl+'-proof',autoPause:m.autoPause});return}
     if(m.cancelProof){sbPort?.postMessage({type:'cancel-proof'});return}
     if(!m.sim){pending.get(m.id)?.(m.data);return}
     try{
@@ -331,10 +331,10 @@ function mount(readSave,iconImg){
     const shardText=r=>'直掉 '+count(Math.round(r.shards))+' · 含晶洞估值约 '+count(Math.round(r.shardEq))+' 碎片';
     let strategy='price',weights=[2000,100,100],mu=false;
     let goal='supreme';
-    let verify='off';
+    let verify='off',autoPause=true;
     const proofHint='依次比较至尊、传说、稀有、少见、常见，再看糖果和其他物品。';
 
-    function verificationControls(card,running){
+    function verificationControls(card,running,calculating){
       const mode=create('div',null,'mint-grid');mode.id='mine-verification';mode.setAttribute('aria-label','求解方式');
       for(const [k,title] of [['off','快速规划'],['sample','候选验证']])
         choice(mode,title,verify===k,running,()=>{verify=k;stamp='';void perform('filter')});
@@ -364,7 +364,17 @@ function mount(readSave,iconImg){
         }
       }
       card.append(mode);
-      if(verify==='sample')card.append(create('div','候选验证不限时，可暂停查看或保存当前最优，再继续搜索。刷新页面只保留已保存的方案。','day-note'));
+      if(verify==='sample'){
+        const policy=create('div',null,'mint-grid mine-policy');
+        policy.setAttribute('role','group');policy.setAttribute('aria-label','候选验证暂停条件');
+        for(const [on,text] of [[true,'5 分钟无提升自动暂停'],[false,'不限时']]){
+          choice(policy,text,autoPause===on,calculating,()=>{
+            autoPause=on;
+            for(const [i,btn] of [...policy.children].entries())btn.setAttribute('aria-pressed',String(autoPause===(i===0)));
+          });
+        }
+        card.append(policy,create('div','暂停后可保存或继续。刷新只保留已保存的方案。','day-note'));
+      }
     }
     function proofPanel(p,stale){
       const card=create('div',null,'mine-proof');
@@ -705,7 +715,7 @@ function mount(readSave,iconImg){
         button.onclick=()=>{button.disabled=true;viewId='';void perform('daily',{tomorrow:next})};
         actions.append(button);
       }
-      tools.append(actions);card.append(tools);filters(card,running,box);verificationControls(card,running);
+      tools.append(actions);card.append(tools);filters(card,running,box);verificationControls(card,running,calculating);
       const note=(s,cls='day-note')=>card.append(create('div',s,cls));
       if(d?.engine){
         const {level,mode,played,hits,teams,weights:w}=d.engine;
@@ -937,7 +947,7 @@ function mount(readSave,iconImg){
       foldStates.clear();expandedXray.clear();setClock(null);
       results.replaceChildren();status.textContent='';settingsReady=false;
       const owner=trainer;
-      scanTrips=10;verify='off';scanDepth=450;quality=4;type='';goal='supreme';
+      scanTrips=10;verify='off';autoPause=true;scanDepth=450;quality=4;type='';goal='supreme';
       return Promise.all([prefs.get(['gemQuality','gemType','mineScanDepth',scanDepthKey,scanTripsKey,foldKey,'mineSupremeOnly']),planStore(owner).catch(()=>[])]).then(([data,saved])=>{
       if(owner!==trainer)return;
       plans=saved;viewId=plans.at(-1)?.id||'';
@@ -985,12 +995,31 @@ function mount(readSave,iconImg){
         }
       }
     }
+    const searchInfo=create('div',null,'mine-search-info');
+    searchInfo.id='mine-search-info';searchInfo.hidden=true;
+    const bestScore=create('strong'),meter=create('span'),since=create('time');
+    searchInfo.append(bestScore,meter,since);progressRow.after(searchInfo);
+    function renderSearch(stats){
+      searchInfo.hidden=!stats;
+      if(!stats)return;
+      const labels=goal!=='supreme'?[goal==='balanced'?'晶洞与糖果':'偏好命中','']:strategy==='points'?['积分','至尊']:['至尊',mu?'折算传说':'传说'];
+      const line=labels.map((label,i)=>label?label+' '+count(stats.lower[i]):'').filter(Boolean);
+      if(stats.upper[0]>stats.lower[0])line.push(labels[0]+'上界 '+count(stats.upper[0]));
+      bestScore.textContent='当前最优 · '+line.join(' · ');
+      meter.textContent='已搜 '+count(stats.states)+' 个状态 · '+count(stats.speed)+' 个/秒';
+      since.hidden=stats.idleMs==null;
+      if(!since.hidden){
+        const n=Math.floor(stats.idleMs/1000);
+        since.textContent='距上次提升 '+Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+      }
+    }
     function render(data,passive=false,force=false){
       const mark=passive?bookmark():null;
       accept.hidden=!(data?.sampling&&(data?.ready||data?.paused));accept.disabled=!!data?.pausing;
       accept.textContent=data?.paused?'继续计算':data?.pausing?'正在暂停…':'暂停并采用当前最优';
       stopButton.textContent=data?.paused?'结束验证':data?.sampling?'暂停计算':'停止计算';
       stopButton.disabled=!!data?.pausing;
+      renderSearch(data?.searchStats);
       if(!data?.progressOnly)lastData=data;
       if(data?.error||!data){
         status.textContent=data?.error||'还没连接到游戏页。';
@@ -1004,7 +1033,9 @@ function mount(readSave,iconImg){
       const runModeNote=running?(data.workers>1?data.workers+' 核并行精准计算中…':'精准计算中…'):'';
       status.textContent=[
         data.dailyRunning?(data.dailyStage||"准备十趟规划")+"…":runModeNote,data.notice].filter(Boolean).join(' ');
-      if(data.paused)status.textContent=data.daily?'已暂停，可查看或保存当前最优方案。未派遣、召回或收回队伍时，可按开始时的条件继续计算。':'已暂停，还没有可用方案。点击继续计算。';
+      if(data.paused)status.textContent=data.daily?
+        (data.autoPaused?'连续 5 分钟收益未提升，已自动暂停。':'已暂停。')+'可保存当前最优方案，或从原进度继续。':
+        '已暂停，还没有可用方案。点击继续计算。';
       progressRow.hidden=!running;
       let deepHint=module.querySelector('#mine-deep-hint');
       if(!deepHint){deepHint=create('div','','mine-deep-hint');deepHint.id='mine-deep-hint';progressRow.after(deepHint)}
@@ -1015,10 +1046,11 @@ function mount(readSave,iconImg){
       setFastPoll(running);
       completedTime.hidden=running||!Number.isFinite(data.elapsedMs);
       if(!completedTime.hidden)showTime(finished,data.elapsedMs);
-      if(running){
-        setProgressSmooth(data.progress);
-      }else{
+      progress.hidden=!!data.searchStats;
+      if(running&&!data.searchStats)setProgressSmooth(data.progress);
+      else{
         stopProgressAnim();
+        percent.textContent=data.searchStats?'候选验证':'';
       }
       if(data.progressOnly)return;
       const modelKey=JSON.stringify(data,(k,v)=>k==='now'||k==='elapsedMs'?undefined:v);
@@ -1200,7 +1232,7 @@ function mount(readSave,iconImg){
       reading=true;
       let response;
       const force=op!=='status'||!lastData||!stamp;
-      try{response=await send('mega-mine-'+(op==='filter'?'status':op),{goal,day:selectedDay,quality,type,scanDepth,scanTrips,verify,strategy,weights,mu,force,...options});}
+      try{response=await send('mega-mine-'+(op==='filter'?'status':op),{goal,day:selectedDay,quality,type,scanDepth,scanTrips,verify,strategy,weights,mu,autoPause,force,...options});}
       finally{if(ticket===request)reading=false;}
       if(ticket!==request||module.hidden||account!==who())return;
       if(response?.unchanged)return;
