@@ -512,3 +512,11 @@ img.mc-fruit{width:18px;height:18px;object-fit:contain;image-rendering:pixelated
 #pcp-panel #pcp-new-version p{font-size:14px;color:var(--muted);margin:6px 0 12px;line-height:1.55}
 #pcp-panel #pcp-new-version button{width:100%;min-height:40px;background:var(--accent);color:#092931;border:0;border-radius:12px;font-size:15px;font-weight:750}
 #pcp-panel #pcp-news.upgrade-only .news-ok{background:transparent;color:var(--muted);box-shadow:none;margin-top:10px;border:1px solid var(--line)}
+
+#pcp-panel #pcp-eggs :is(td.pg-hit-ditto,td.pg-hit-need){white-space:nowrap;font-size:11px;font-weight:750}
+#pcp-panel #pcp-eggs :is(td.pg-hit-need,.pg-spike td.pg-hit-need){background-color:color-mix(in srgb,var(--tint) 72%,transparent);color:var(--accent)}
+@container (max-width:420px){#pcp-panel #pcp-eggs :is(td.pg-hit-ditto,td.pg-hit-need){font-size:10px}}
+#pcp-panel #pcp-trade #pcp-swap-scopes{margin:6px 0 8px}
+#pcp-panel #pcp-trade .pcp-swap-target-card{cursor:pointer}
+#pcp-panel #pcp-trade .pcp-swap-target-card:hover{border-color:var(--accent)}
+#pcp-panel #pcp-trade .pcp-swap-back{padding:3px 9px;min-height:28px;font-size:12px;border-radius:8px;flex:none}

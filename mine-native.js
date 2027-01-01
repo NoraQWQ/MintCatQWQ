@@ -1195,17 +1195,26 @@ window.addEventListener('message',pair);
       return !shiny||G.shinyTradeOk(id);
     };
     const eligible=t=>!!t&&G.tierIndex(t.id)>=0&&G.tierIndex(t.id)<3&&valid(t);
-    if(input.catalog)report.targets=(NS.POKEDEX||Object.values(G.DEX)).filter(eligible).map(t=>[t.id,t.name,G.tierIndex(t.id)]);
+    const dex=NS.POKEDEX||Object.values(G.DEX);
+    const shinyCaught=id=>{const x=S.dex?.[id];return !!(x===true||x?.shiny||x?.s)};
+    const normalCaught=id=>{const x=S.dex?.[id];return !!(x===true||(x&&(x.caught>0||x.n>0)))};
+    const shinyDex=new Set();
+    for(const k of Object.keys(S.dex||{})){const id=+k;if(shinyCaught(id))shinyDex.add(id)}
+    for(const f of NS.FORMS?.LIST||[])if(shinyCaught(f.id))shinyDex.add(f.base);
+    if(NS.UNOWN?.ids?.some(shinyCaught))shinyDex.add(201);
+    const heldNormal=new Set(),heldShiny=new Set();
+    for(const m of (G.ownedMons?G.ownedMons():S.mons||[]))if(m&&!m.lent)(m.shiny?heldShiny:heldNormal).add(+m.id);
+    const isUnlocked=id=>shiny?shinyDex.has(id):normalCaught(id);
+    const isHeld=id=>shiny?heldShiny.has(id):heldNormal.has(id);
+    const inScope=(id,sc)=>sc==='absent'?(isUnlocked(id)&&!isHeld(id)):sc==='missing'?!isUnlocked(id):true;
+    if(input.catalog)report.targets=dex.filter(eligible).map(t=>[t.id,t.name,G.tierIndex(t.id)]);
     if(input.ranking){
-      const dex=NS.POKEDEX||Object.values(G.DEX),idx=Number(input.idx);
+      const idx=Number(input.idx);
       if(![0,1,2].includes(idx))return {error:'请选择交换档位。'};
-      const caught=id=>{const x=S.dex?.[id];return !!(x===true||x?.shiny||x?.s)};
-      const shinyDex=new Set((NS.FORMS?.LIST||[]).filter(f=>caught(f.id)).map(f=>f.base));
-      if(NS.UNOWN?.ids?.some(caught))shinyDex.add(201);
       const side=link?S.link.side:null;
       const legal=t=>t&&G.tierIndex(t.id)===idx&&(!link||G.onSideWild(t.id,side));
-      const targets=dex.filter(t=>legal(t)&&valid(t)&&(input.specific?t.id===+input.specific:
-        !input.missing||!caught(t.id)&&!shinyDex.has(t.id)));
+      const rankScope=input.scope||(input.missing?'missing':'all');
+      const targets=dex.filter(t=>legal(t)&&valid(t)&&(input.specific?t.id===+input.specific:inScope(t.id,rankScope)));
       const donors=dex.filter(t=>legal(t)&&openRegions.has(G.regionOfDex(t.id))&&!t.mega&&!t.unique&&!t.legendary&&!t.mythical&&
         G.questTrade(t.id,shiny)&&(!shiny||G.shinyTradeOk(t.id)&&!NS.CONFIG?.TRADE?.NO_SHINY?.includes(t.id)));
       const owned=new Set(S.mons.filter(m=>!!m.shiny===shiny).map(m=>m.id));
@@ -1224,44 +1233,88 @@ window.addEventListener('message',pair);
       ranks.sort((a,b)=>b.chance-a.chance||b.certain/b.total-a.certain/a.total||a.wait-b.wait||a.id-b.id);
       return {ranks,n:targets.length,idx,shiny};
     }
-    const requested=Array.isArray(input.wants)?input.wants.slice(0,3).map(Number):[];
-    if(want&&eligible(G.DEX[want]))requested[G.tierIndex(want)]=want;
-    const groups=[0,1,2].map(idx=>{
-      const id=requested[idx],t=G.DEX[id];
-      const target=eligible(t)&&G.tierIndex(id)===idx?id:0;
-      const summary=target?{name:name(target),want:target,idx,shiny}:null;
-      let warn='';
-      if(shiny&&c.SHINY_ONLINE===false&&NS.Cloud?.user)warn='当前模式暂未开放在线异色交换。';
-      else if(report.market&&!market.info.speed)warn='市场速度暂不可读，无法计算分轮匹配。';
-      else if(occupied>=limit||(shiny&&shinyOccupied>=shinyLimit))warn=shiny&&shinyOccupied>=shinyLimit&&occupied<limit?'异色交换栏位已满，请先等现有异色交换结算。':'交换栏位已满，请先等现有交换结算。';
-      else if(shiny&&left[idx]===0)warn='今日这一档的异色额度已用完。';
-      else if(shiny&&left[idx]<=Math.max(booked[idx],offers.filter(n=>n.mon?.shiny&&tier(n.mon.id)===idx&&(!n.day||n.day===today)).length))warn='同档挂单正在等待结算，可能先用完异色额度。';
-      else if(shiny&&left[idx]==null)warn='当前无法确认这一档的异色额度。';
-      return {summary,warn,blocks:new Map(),rows:[],idx};
-    });
-    // Evaluate all three selected targets in a single pass. A candidate can
-    // contribute to exactly one tier and can never be compared across tiers.
+    const scope=input.scope==='absent'?'absent':'missing';
+    const tierWarn=idx=>{
+      if(shiny&&c.SHINY_ONLINE===false&&NS.Cloud?.user)return '当前模式暂未开放在线异色交换。';
+      if(report.market&&!market.info.speed)return '市场速度暂不可读，无法计算分轮匹配。';
+      if(occupied>=limit||(shiny&&shinyOccupied>=shinyLimit))return shiny&&shinyOccupied>=shinyLimit&&occupied<limit?'异色交换栏位已满，请先等现有异色交换结算。':'交换栏位已满，请先等现有交换结算。';
+      if(shiny&&left[idx]===0)return '今日这一档的异色额度已用完。';
+      if(shiny&&left[idx]<=Math.max(booked[idx],offers.filter(n=>n.mon?.shiny&&tier(n.mon.id)===idx&&(!n.day||n.day===today)).length))return '同档挂单正在等待结算，可能先用完异色额度。';
+      if(shiny&&left[idx]==null)return '当前无法确认这一档的异色额度。';
+      return '';
+    };
     const road=(S.road?.length?S.road:S.team||[]).map(uid=>G.getMon(uid)).filter(m=>m&&m.hp>0);
     const last=road.length===1?road[0].uid:null;
+    const poolByTier=[[],[],[]],blocksByTier=[new Map(),new Map(),new Map()];
     for(const m of S.mons||[]){
       if(!m?.uid||!G.DEX[m.id]||!!m.shiny!==shiny)continue;
-      const group=groups[G.tierIndex(m.id)];
-      if(!group?.summary)continue;
-      const target=group.summary.want,side=G.groupOf(m.reg);
-      const blocked=G.tradeBlock(m,{last})||(link&&(!G.onSideWild(m.id,side)||!G.onSideWild(target,side))?'不在同一地区组':null);
-      if(blocked){group.blocks.set(blocked,(group.blocks.get(blocked)||0)+1);continue}
+      const idx=G.tierIndex(m.id);
+      if(idx<0||idx>2)continue;
+      const side=G.groupOf(m.reg);
+      const blocked=G.tradeBlock(m,{last})||(link&&!G.onSideWild(m.id,side)?'不在同一地区组':null);
+      if(blocked){blocksByTier[idx].set(blocked,(blocksByTier[idx].get(blocked)||0)+1);continue}
       const fee=Math.round(G.tradeFee(m)/2),money=G.walletMoney(side),ivs=Object.values(m.ivs||{});
-      const r=estimate(m,target);
-      group.rows.push({...monInfo(m),id:m.id,fee,short:Math.max(0,fee-money),...r,
-        iv:ivs.length?Math.round(ivs.reduce((a,b)=>a+b,0)/ivs.length*10)/10:null,team:(S.team||[]).includes(m.uid)});
+      poolByTier[idx].push({
+        mon:m,side,base:{...monInfo(m),id:m.id,fee,short:Math.max(0,fee-money),
+          iv:ivs.length?Math.round(ivs.reduce((a,b)=>a+b,0)/ivs.length*10)/10:null,team:(S.team||[]).includes(m.uid)}
+      });
     }
-    for(const g of groups){
-      g.rows.sort((a,b)=>Number(!!a.short)-Number(!!b.short)||(b.chance??-1)-(a.chance??-1)||
-        (a.delay??Infinity)-(b.delay??Infinity)||a.rank-b.rank||a.id-b.id);
-      g.blocks=[...g.blocks];
+    const cmpDonor=(a,b)=>Number(!!a.short)-Number(!!b.short)||(b.chance??-1)-(a.chance??-1)||
+      (a.delay??Infinity)-(b.delay??Infinity)||a.rank-b.rank||a.id-b.id;
+    const tierTargets=[[],[],[]];
+    for(const t of dex)if(eligible(t))tierTargets[G.tierIndex(t.id)].push(t);
+    const groups=[0,1,2].map(idx=>{
+      const allT=tierTargets[idx];
+      const missingList=allT.filter(t=>inScope(t.id,'missing'));
+      const absentList=allT.filter(t=>inScope(t.id,'absent'));
+      const list=scope==='absent'?absentList:missingList;
+      const donors=poolByTier[idx];
+      const items=[];
+      let certainTargets=0,affordableTargets=0;
+      for(const t of list){
+        let best=null,bestMon=null,certain=0,total=0;
+        for(const d of donors){
+          if(d.base.id===t.id)continue;
+          if(link&&!G.onSideWild(t.id,d.side))continue;
+          const r=estimate(d.mon,t.id,true);
+          const cand={...d.base,...r};
+          total++;
+          if(cand.chance===1&&!cand.short)certain++;
+          if(!best||cmpDonor(cand,best)<0){best=cand;bestMon=d.mon}
+        }
+        if(best&&bestMon){
+          const exact=estimate(bestMon,t.id,false);
+          best={...best,...exact};
+        }
+        if(certain>0)certainTargets++;
+        if(best&&!best.short&&best.chance>0)affordableTargets++;
+        items.push({want:t.id,name:t.name,idx,shiny,best,certain,total});
+      }
+      items.sort((a,b)=>Number(!(a.best&&!a.best.short))-Number(!(b.best&&!b.best.short))||
+        (b.best?.chance??-1)-(a.best?.chance??-1)||b.certain-a.certain||
+        (a.best?.delay??Infinity)-(b.best?.delay??Infinity)||a.want-b.want);
+      return {
+        idx,scope,warn:tierWarn(idx),
+        counts:{missing:missingList.length,absent:absentList.length},
+        donors:donors.length,certainTargets,affordableTargets,
+        blocks:[...blocksByTier[idx]],items
+      };
+    });
+    let detail=null;
+    if(want&&eligible(G.DEX[want])){
+      const idx=G.tierIndex(want),blocks=new Map(blocksByTier[idx]),rows=[];
+      for(const d of poolByTier[idx]){
+        if(d.base.id===want)continue;
+        if(link&&!G.onSideWild(want,d.side)){blocks.set('不在同一地区组',(blocks.get('不在同一地区组')||0)+1);continue}
+        rows.push({...d.base,...estimate(d.mon,want,false)});
+      }
+      rows.sort(cmpDonor);
+      detail={summary:{name:name(want),want,idx,shiny},warn:tierWarn(idx),blocks:[...blocks],rows,idx};
     }
+    report.scope=scope;
     report.groups=groups;
-    if(want&&G.DEX[want]&&groups[G.tierIndex(want)]?.summary?.want===want)Object.assign(report,groups[G.tierIndex(want)]);
+    report.detail=detail;
+    if(detail)Object.assign(report,detail);
     return report;
   }
   function dayRewards(ns, r, from, cap) {

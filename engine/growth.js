@@ -101,7 +101,7 @@
           canSpike:!!sp?.parents?.includes(id)&&(cfg.LAYS?.[id]??ns.FORMS?.eggOf?.(id)??G.famHead?.(id)??sp.egg)===sp.egg};
       });
       const wait=pen.wait||[],reg=ns.STORY.regionOf(save.adv?.chapter||0)?.key;
-      const byRegion=new Map();
+      const byRegion=new Map(),byRegionAll=new Map();
       const ratesFor=reg=>{
         if(!byRegion.has(reg)){
           const a=[[0,0],[0,1],[2,0],[2,1]].map(([sp,bx])=>G.eggRate({reg,sp,bx,sd}));
@@ -110,6 +110,14 @@
         }
         return byRegion.get(reg);
       };
+      const allRatesFor=reg=>{
+        if(!byRegionAll.has(reg)){
+          const a=[[0,0],[0,1],[2,0],[2,1]].map(([sp,bx])=>support.tiers.map(t=>G.eggRate({reg,sp,bx,sd:t})));
+          if(!a.every(list=>list.every(r=>Number.isFinite(r)&&r>=0&&r<=1)))throw Error('当前版本无法读取蛋闪率。');
+          byRegionAll.set(reg,a);
+        }
+        return byRegionAll.get(reg);
+      };
       const rates=ratesFor(reg),rows=[];
       const special={stock:existing.flatMap((e,i)=>sp&&e.id===sp.form?[i+1]:[]),owned:!!(sp&&G.owns?.(sp.form))};
       const reason=!ditto?'缺少百变怪':!parents.length?'缺少可产蛋亲本':'';
@@ -117,7 +125,8 @@
       if(!sp?.rate) special.reason='游戏版本未提供该形态规则';
       else {
         special.limit=1000000;
-        const odds=ratesFor(G.regionOfDex?.(25)||'kanto');
+        const kantoReg=G.regionOfDex?.(25)||'kanto';
+        const odds=ratesFor(kantoReg),allOdds=allRatesFor(kantoReg);
         special.sd=sd;
         special.rate=sp.rate;
         special.sparkRate=odds[2];
@@ -129,8 +138,10 @@
           if(G.fixedRoll('egg',k,2)>=sp.rate){twin=two>0&&G.fixedRoll('two',k)*100<two*100;continue}
           const roll=G.fixedRoll('egg',k), boost=+(i-wait.length<(+pen.bx||0));
           if(!special.next){special.next=i+1;special.k=k}
+          const needTier=allOdds[2+boost].findIndex(r=>roll<r);
+          if(special.bestShiny==null&&needTier>=0){special.bestShiny=i+1;special.bestTier=needTier}
           // sp=2 is the current game's shiny-parent rate.
-          if(!special.shiny&&roll<odds[2+boost])special.shiny=i+1;
+          if(!special.shiny&&roll<odds[2+boost]){special.shiny=i+1;special.shinyTier=needTier}
         }
       }
       let twin=null;
@@ -139,12 +150,14 @@
         const second=!!twin;
         const p=twin||(queued||reason?null:parents[Math.floor(G.fixedRoll('egg',k,1)*parents.length)]);
         const spike=!second&&!!p?.canSpike&&G.fixedRoll('egg',k,2)<sp.rate;
-        const roll=G.fixedRoll('egg',k),rs=ratesFor(p?.reg||reg);
+        const roll=G.fixedRoll('egg',k),eggReg=p?.reg||reg,rs=ratesFor(eggReg),allRs=allRatesFor(eggReg);
         const actual=existing.find(e=>e.k===k);
         const eggId=p&&(spike?sp.form:cfg.LAYS?.[p.id]??ns.FORMS?.eggOf?.(p.id)??G.famHead?.(p.id));
         const locked=!!eggId&&cfg.SHINY_LOCK?.includes(eggId);
         twin=!second&&p&&!cfg.ONE_ONLY?.includes(eggId)&&two>0&&G.fixedRoll('two',k)*100<two*100?p:null;
-        rows.push({k,parent:p,queued,spike,second,locked,hits:rs.map(r=>!locked&&roll<r),confirmed:actual?.so==null?actual?.shiny:actual.so===1});
+        rows.push({k,parent:p,queued,spike,second,locked,hits:rs.map(r=>!locked&&roll<r),
+          minTiers:allRs.map(ts=>locked?-1:ts.findIndex(r=>roll<r)),
+          confirmed:actual?.so==null?actual?.shiny:actual.so===1});
       }
       return {ok:true,next,start,sd,support,rates,rows,parents,reason,special,queued:wait.length,
         mixed:byRegion.size>1&&[...byRegion.values()].some(a=>a.some((r,i)=>r!==rates[i])),

@@ -116,7 +116,7 @@
       }else data=await sbCall(task,m.proof||m.front?null:25000,
         p=>port.postMessage({simReply:m.sim,proofProgress:p}));
       port.postMessage({...data,ok:true,simReply:m.sim});
-    }catch(err){console.warn('[PokeCatchQWQ] 隔离模拟启动失败：'+(err?.message||err));port.postMessage({ok:false,simReply:m.sim})}
+    }catch(err){console.warn('[薄荷猫QWQ] 隔离模拟启动失败：'+(err?.message||err));port.postMessage({ok:false,simReply:m.sim})}
   };
   window.postMessage({type:'pcp-mine-port'},location.origin,[port2]);
   function send(type,payload){
