@@ -239,7 +239,8 @@ body.pcp-light #pcp-hud #pcp-hud-berry,body.pcp-light #pcp-hud .pcp-mark-body .w
 #pcp-panel .pcp-tools label{color:var(--muted)}
 #pcp-panel #pcp-theme{font-size:18px;line-height:1}
 #pcp-panel .pcp-head #pcp-theme{margin-left:0}
-#pcp-panel #pcp-update{margin-left:auto;position:relative;flex:none;display:grid;place-items:center;background:#f5f9ff13;border:1px solid #f5f9ff38;color:white;width:31px;height:31px;border-radius:50%;padding:0;cursor:pointer}
+#pcp-panel .pcp-head .pcp-title{margin-right:auto}
+#pcp-panel #pcp-update{margin-left:0;position:relative;flex:none;display:grid;place-items:center;background:#f5f9ff13;border:1px solid #f5f9ff38;color:white;width:31px;height:31px;border-radius:50%;padding:0;cursor:pointer}
 body.pcp-light #pcp-panel #pcp-update{background:var(--surface);color:var(--ink);border-color:#b8cee4}
 #pcp-panel #pcp-update:hover{border-color:var(--accent)}
 #pcp-panel .pcp-head #pcp-update.has-update{color:#132944;background:#ffdc66;border-color:#fff0ad;box-shadow:0 0 0 3px #efb22c38,0 0 12px #ffb11c77}

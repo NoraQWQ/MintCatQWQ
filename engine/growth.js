@@ -72,11 +72,11 @@
       candyXP:S.candy.size.map(x=>ns.CONFIG.EXP_CANDIES['exp-candy-'+x].xp),xpMult:cfg.SHINY_CANDY_MULT,minutes:cfg.CANDY_MIN,geodeOpen:G.supportOpen('geode')};
   }
 
-  function eggs({ns,live=false}, save, opts={}) {
+  function eggs({ns}, save, opts={}) {
     const G = ns.Game;
     if (save?.trainer?.id == null || save.trainer.since == null) throw Error('未读到训练家信息，请进入游戏后刷新。');
     if (!G.fixedRoll || !G.eggRate) throw Error('当前游戏没有提供本地蛋判定。');
-    const compute=()=>G.sandbox(clone(save), () => {
+    return withTravel(ns.STORY,save,()=>G.sandbox(clone(save), () => {
       const pen = G.pension();
       // Follow the game's one-off migration on the sandbox copy only.
       if(!pen.supIn&&!G.penSupports().length){
@@ -167,9 +167,7 @@
       return {ok:true,next,start,sd,support,rates,rows,parents,reason,special,queued:wait.length,
         mixed:byRegion.size>1&&[...byRegion.values()].some(a=>a.some((r,i)=>r!==rates[i])),
         fed:+pen.bx||0,stock:G.itemCount(cfg.SHINY_BERRY||'belue-berry')};
-    });
-    // The running game already has the right regions open. Never toggle its story flags.
-    return live?compute():withTravel(ns.STORY,save,compute);
+    }));
   }
 
   // Match normal online KO rewards, before the member-specific multipliers.

@@ -34,8 +34,10 @@
   }
   const standalone=location.protocol==='chrome-extension:';
   const sites=globalThis.PCPCommon?.ORIGINS||new Set(['https://pokecatch-online.app','https://pokecatch-online.netlify.app','https://pokecatch-online.pages.dev']);
-  const EMBEDDED_BUILD='b24eef4629';
-  const bundled=async()=>({...await PCPLocal.rules(),build:EMBEDDED_BUILD,live:false});
+  const EMBEDDED_BUILD=globalThis.PCPLocal?.build||'b24eef4629';
+  const bundled=async()=>chrome.runtime.scriptEngine
+    ?({src:'',lang:'',build:EMBEDDED_BUILD,live:false})
+    :({...await PCPLocal.rules(),build:EMBEDDED_BUILD,live:false});
   let origin=standalone?null:location.origin,ready,known;
   // Keep verified rules in this origin's IndexedDB. A fresh bootstrap is still
   // fetched on every prediction; only a matching build may reuse the bundle.
@@ -596,6 +598,15 @@
           stop();render(lastRun.result,fast);return;
         }
         status('正在模拟…');
+        if(chrome.runtime.scriptEngine){
+          const result=await chrome.runtime.scriptEngine.simulate(rules.build,raw,fast,v=>{
+            if(token!==ticket)return;
+            const pct=Math.floor(v*100);
+            if($('bar').value!==pct){$('bar').value=pct;status('正在模拟　'+pct+'%')}
+          },()=>token!==ticket);
+          if(token!==ticket||!result)return;
+          lastRun={raw,fast,result,build:rules.build};stop();render(result,fast);return;
+        }
         const iframe=frame=document.createElement('iframe'),ch=new MessageChannel();channel=ch.port1;
         if(chrome.runtime.ios)iframe.setAttribute('sandbox','allow-scripts');
         iframe.hidden=true;iframe.src=chrome.runtime.getURL('engine/offline.html');
@@ -652,6 +663,12 @@
             const rules=await preload();
             if(id!==version)return;
             if(!rules.live)return fail('未能核对游戏版本，请联网后刷新 k 值。');
+            if(chrome.runtime.scriptEngine?.bossForecast&&rules.build===EMBEDDED_BUILD){
+              const res=chrome.runtime.scriptEngine.bossForecast(rules.build,JSON.stringify(s));
+              if(source!==signature(readSave()))return void load();
+              commit(res,rules);
+              return;
+            }
             if(chrome.runtime.ios){
               const direct=bossForecastDirect(rules,s);
               if(direct&&!direct.fallback){

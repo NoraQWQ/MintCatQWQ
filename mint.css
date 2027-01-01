@@ -446,9 +446,19 @@ img.mc-fruit{width:18px;height:18px;object-fit:contain;image-rendering:pixelated
 #pcp-panel #pcp-catch-drawer .of-fruit{color:var(--of-hot)}
 #pcp-panel #pcp-catch-drawer .of-seq-buttons button{flex:auto;font-size:12px;min-height:33px;padding:5px 7px}
 @container(max-width:399px){
-  #pcp-panel #hub-id #hub-profile{flex-wrap:wrap}
-  #pcp-panel #hub-id #hub-profile #hub-forecasts{flex-basis:100%}
-  #pcp-panel #hub-id #hub-forecasts :is(#off-enter,#off-catch){height:42px;display:flex;align-items:center;justify-content:center;gap:6px}
+  #pcp-panel #hub-id #hub-profile{flex-wrap:wrap;padding:9px 11px;gap:7px 10px}
+  #pcp-panel #hub-id #hub-avatar{width:50px;height:50px}
+  #pcp-panel #hub-id #hub-avatar .tr-face{--s:42;--k:1.17}
+  #pcp-panel #hub-id #hub-name{font-size:19px}
+  #pcp-panel #hub-id #hub-profile #hub-forecasts{flex-basis:100%;gap:6px}
+  #pcp-panel #hub-id #hub-forecasts :is(#off-enter,#off-catch){height:35px;font-size:11.5px;padding:4px 6px;display:flex;align-items:center;justify-content:center;gap:5px}
+  #pcp-panel #hub-id #hub-forecasts :is(#off-enter,#off-catch) svg{width:17px;height:17px}
+  #pcp-panel #hub-id #hub-record{padding:5px 12px}
+  #pcp-panel #hub-launch .pcp-tabs{gap:6px;padding:7px 0 8px}
+  #pcp-panel #hub-launch .pcp-tabs button{padding:6px 2px;gap:2px;border-radius:13px;font-size:12.5px}
+  #pcp-panel #hub-launch .pcp-tabs i{width:34px}
+  #pcp-panel #hub-launch .pcp-tabs i .hub-weather{font-size:24px}
+  #pcp-panel #hub-launch [data-tab="family"] img{width:31px;height:31px}
 }
 #pcp-panel #pcp-news-history details{border-top:1px solid var(--line);padding:6px 0}
 #pcp-panel #pcp-news-history summary{font-size:13px;font-weight:700;cursor:pointer;color:var(--accent);padding:7px 2px;line-height:1.5}
@@ -526,3 +536,49 @@ img.mc-fruit{width:18px;height:18px;object-fit:contain;image-rendering:pixelated
 #pcp-panel #pg-egg-body .pg-spike-line .pg-spike-pos{flex:1;min-width:0;width:auto;color:inherit}
 #pcp-panel #pg-egg-body .pg-spike-line b{flex:none;font-size:12px;line-height:1.5;white-space:nowrap;color:var(--accent);border:1px solid currentColor;border-radius:7px;padding:1px 7px}
 #pcp-panel #pg-egg-body .pg-spike-line b.pg-hit{color:var(--pg-star)}
+@container (max-width:390px){
+  #pcp-panel #pg-egg-body .pg-spike-line{gap:4px;font-size:12.5px}
+  #pcp-panel #pg-egg-body .pg-spike-line .pcp-icon.mc-inline{--sz:24px;margin-right:1px}
+  #pcp-panel #pg-egg-body .pg-spike-line b{font-size:11px;padding:1px 5px}
+}
+
+/* v2.7.4: Visual polish across modules (help disclosures, special cards, dest/mega/trade/taste) */
+#pcp-panel :is(.pcp-growth,#pcp-elite) details.mint-help{border:0;padding:0;margin:4px 0 6px;background:transparent}
+#pcp-panel :is(.pcp-growth,#pcp-elite) details.mint-help[open]{border:1px solid var(--line);border-radius:11px;padding:7px 10px;background:color-mix(in srgb,var(--inset) 70%,transparent)}
+#pcp-panel :is(.pcp-growth,#pcp-elite) details.mint-help[open] summary{margin-bottom:6px}
+
+#pcp-panel #pcp-special .pcp-tools .pcp-note{border:0;margin:0;padding:4px 2px;align-self:center;font-size:11.5px;color:var(--muted)}
+#pcp-panel .pcp-sp-card{padding:0;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:var(--inset);margin:6px 8px}
+#pcp-panel .pcp-sp-card>button.pcp-sp-title{border:0;border-radius:0;margin:0;box-shadow:none;padding:7px 10px}
+#pcp-panel .pcp-sp-card>button.pcp-sp-title[aria-expanded=true]{border-bottom:1px solid var(--line)}
+
+#pcp-panel #pcp-dest .pcp-tools{gap:5px 6px;padding:8px 9px;align-items:center}
+#pcp-panel #pcp-dest .pcp-tools #pcp-region{flex:0 1 auto;min-width:112px;max-width:168px;padding-inline:6px}
+#pcp-panel #pcp-dest .pcp-tools :is(button,select,input[type=text]){min-height:30px;font-size:12px}
+#pcp-panel #pcp-dest .pcp-tools .pcp-modes button{min-height:28px;padding:4px 7px;font-size:11.5px}
+#pcp-panel #pcp-nextbox .pcp-next-head{gap:5px 6px}
+#pcp-panel #pcp-nextbox .pcp-next-filters{gap:4px}
+#pcp-panel #pcp-nextbox .pcp-next-min{padding:3px 8px;font-size:11px}
+
+#pcp-panel #pcp-trade .pcp-swap-bar{padding:2px 2px 7px;margin-bottom:6px}
+#pcp-panel #pcp-trade .pcp-swap-quota{padding:6px 9px;margin:4px 0;font-size:12px}
+#pcp-panel #pcp-trade h3{margin:6px 0 4px;font-size:13.5px}
+#pcp-panel #pcp-trade .hub-fold{margin:6px 0;padding:7px 10px}
+#pcp-panel #pcp-trade #pcp-swap-tiers{margin:7px 0;gap:5px}
+
+#pcp-panel #pcp-mega{container-type:inline-size}
+@container (max-width:400px){
+  #pcp-panel #pcp-mega .mg-card{padding:10px;min-height:88px}
+  #pcp-panel #pcp-mega .mg-art{--sz:80px;width:80px;height:80px;top:2px;right:2px}
+  #pcp-panel #pcp-mega .mg-card header{padding-right:76px;font-size:14px}
+  #pcp-panel #pcp-mega .mg-count{padding-right:72px;margin:5px 0}
+  #pcp-panel #pcp-mega .mg-extra{padding-right:68px}
+}
+@container (max-width:390px){
+  #pcp-panel .pcp-ts-top{padding:6px 8px 0;gap:5px}
+  #pcp-panel .pcp-ts-line{padding-top:3px;min-height:25px}
+  #pcp-panel .pcp-ts-picked{padding:3px 8px 0}
+}
+#pcp-panel #pcp-mine :is(.mine-xray-body,.mine-xray-list,.mine-xray-item){min-width:0;max-width:100%;box-sizing:border-box}
+#pcp-panel #pcp-mine .mine-xray-row{box-sizing:border-box;width:100%;max-width:100%;min-width:0}
+#pcp-panel #pcp-mine .mine-xray-icons{min-width:0;max-width:100%}

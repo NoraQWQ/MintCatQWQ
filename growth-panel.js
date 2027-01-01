@@ -355,10 +355,6 @@
     }
     async function query(type,save,opts) {
       if (!save) throw Error('请先进入游戏并读取存档。');
-      if(type==='eggs'&&chrome.runtime.ios&&chrome.runtime.readEggs){
-        const result=chrome.runtime.readEggs(save,opts);
-        if(result)return result;
-      }
       await bootEngine();
       const {res} = await call(type,{save,opts},type==='pace'?120000:45000);
       if (!res?.ok) throw Error(res?.error || '未能读取游戏数据。');

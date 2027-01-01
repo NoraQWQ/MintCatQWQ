@@ -794,6 +794,17 @@
         const timed=()=>{clearTimeout(timer);timer=setTimeout(()=>end('引擎长时间未响应，已停止模拟。',null,true),120000)};
         abortNative=()=>end('已停止模拟。',null,true);
         timed();
+        const elite={options,history,keys:prepared.local.map(x=>x.key)};
+        function progress({tier,i,n,part,total}){
+          if(done)return;
+          timed();
+          status('游戏规则 '+rules.build+' · '+(total>1?part+'/'+total+' · ':'')+tier+' · '+(i?'复测 '+i+'/'+n:'筛选阵容…'));
+        }
+        if(chrome.runtime.scriptEngine){
+          chrome.runtime.scriptEngine.elite(rules.build,JSON.stringify(save),elite,progress,()=>done)
+            .then(result=>end(null,result),e=>end(e?.message||'模拟失败'));
+          return;
+        }
         ensurePool().then(port=>{
           if(done)return;
           port.onmessage=({data})=>{
@@ -801,12 +812,8 @@
             timed();
             if(data.error)return end(data.error,null,false);
             if(data.result)return end(null,data.result,false);
-            if(data.progress){
-              const {tier,i,n,part,total}=data.progress;
-              status('游戏规则 '+rules.build+' · '+(total>1?part+'/'+total+' · ':'')+tier+' · '+(i?'复测 '+i+'/'+n:'筛选阵容…'));
-            }
+            if(data.progress)progress(data.progress);
           };
-          const elite={options,history,keys:prepared.local.map(x=>x.key)};
           port.postMessage({reqId,rules,raw:JSON.stringify(save),elite});
         }).catch(e=>end(e?.message||'未能打开隔离模拟器。',null,true));
       });

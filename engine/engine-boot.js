@@ -1,15 +1,8 @@
 /* Sandboxed engine. Keep one immutable plan snapshot across chapter requests. */
-(function () {
+function createPCPEngineHandlers(window,engine) {
   'use strict';
-  const api = window.PCCEngine;
-  const parentWin = window.parent;
-  const origins = new Set([
-    'https://pokecatch-online.app',
-    'https://pokecatch-online.pages.dev',
-    'https://pokecatch-online.netlify.app'
-  ]);
-  let engine = null, snapshot = null;
-
+  const api=window.PCCEngine;
+  let snapshot=null;
   function plan(msg) {
     if (msg.planId == null) return api.plan(engine, msg.save, msg.opts);
     if (typeof msg.snapshot === 'string') snapshot = { id: msg.planId, raw: msg.snapshot };
@@ -60,6 +53,21 @@
     ['special', m => api.special(engine, m.save, m.opts)]
   ]);
 
+  return handlers;
+}
+
+if (typeof module==='object' && module.exports) module.exports=createPCPEngineHandlers;
+else (function () {
+  'use strict';
+  const api = window.PCCEngine;
+  const parentWin = window.parent;
+  const origins = new Set([
+    'https://pokecatch-online.app',
+    'https://pokecatch-online.pages.dev',
+    'https://pokecatch-online.netlify.app'
+  ]);
+  let handlers = null;
+
   window.addEventListener('message', event => {
     if (event.source !== parentWin || !origins.has(event.origin)) return;
     const msg = event.data;
@@ -67,20 +75,19 @@
     const { type, id } = msg;
     const send = reply => parentWin.postMessage({ pcc: 1, id, ...reply }, event.origin);
     if (type === 'boot') {
-      snapshot = engine = null;
+      handlers = null;
       try {
-        engine = api.boot(msg.src, msg.lang || null);
+        handlers = createPCPEngineHandlers(window, api.boot(msg.src, msg.lang || null));
         send({ type: 'booted' });
       } catch (e) {
         send({ type: 'bootfail', error: String(e?.message || e) });
       }
       return;
     }
-    const handler = handlers.get(type);
+    const handler = handlers?.get(type);
     if (!handler) return;
     const fail = e => send({type, res:{ok:false, error:String(e?.message || e)}});
     try {
-      if (!engine) throw new Error('引擎未启动。');
       const result = handler(msg);
       if (typeof result?.then === 'function') result.then(res => send({type,res})).catch(fail);
       else send({type, res:result});

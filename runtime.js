@@ -47,6 +47,7 @@
   }
 
   function createEngineClient(setStatus) {
+    if(chrome.runtime.scriptEngine)return chrome.runtime.scriptEngine.client();
     let frame, booting, ready, seq = 0, gameBuild = '';
     const waiting = new Map();
 

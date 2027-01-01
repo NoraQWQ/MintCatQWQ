@@ -1,5 +1,6 @@
 /* Load only extension-owned rules. Never fall back to the game's site or its cache. */
 (()=>{
+  const build='b24eef4629';
   let data,lang;
   function language(){
     return lang??=unpack('lang').catch(e=>{lang=null;throw e});
@@ -17,9 +18,9 @@
     return new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).text();
   }
   globalThis.PCPLocal=Object.freeze({
-    language,
+    build,language,
     rules(){
-  if(!data)data=Promise.all([unpack('app'),language()]).then(([src,lang])=>({src,lang,build:'本地 2.6.5'})).catch(e=>{data=null;throw e});
+  if(!data)data=Promise.all([unpack('app'),language()]).then(([src,lang])=>({src,lang,build})).catch(e=>{data=null;throw e});
       return data;
     }
   });

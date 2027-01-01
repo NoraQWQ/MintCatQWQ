@@ -596,6 +596,11 @@
       fast=swift=undefined;level=0;
       let slot={},game;
       const opts={slot,lang:'zh-Hans',userAgent:'SpiderUGSandbox',requireStory:false,requireUnderground:true,slotName:'__ugSlot'};
+      if(typeof rt.compiled==='function'){
+        game=rt.bootGame(null,{...opts,compiled:rt.compiled,mutable:true});
+        if(slot.inner)swift=create(game.ns,slot.inner);
+        return game;
+      }
       try{
         game=rt.bootGame(openTable(hookFast(expose(src,'__ugSlot')),'__ugSlot'),opts);
         fast=makeFast(game.ns,slot);slot.best=slot.match=slot.tidy=null;
@@ -1198,7 +1203,7 @@
     });
   }
 
-  const perfNow = () => (globalThis.performance && typeof performance.now === 'function' ? performance.now() : Date.now());
+  const perfNow = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
   let sliceAt = perfNow();
   const breatheQ = [];
   const breatheCh = typeof MessageChannel === 'function' ? new MessageChannel() : null;
@@ -1280,12 +1285,97 @@
       }
     };
   }
+  function solveInline(problem, reply, progress) {
+    runningProof?.();
+    const search = globalThis.createMineSolver().search;
+    const idleLimit = 5 * 60 * 1000;
+    let it, report, pump = null, pausedAt = null, waited = 0, autoPause = problem.autoPause !== false;
+    let lastGain = null, resumed = 0, sampleAt = 0, sampleStates = 0, speed = 0, done = false;
+    const active = () => (pausedAt ?? perfNow()) - waited;
+    function stats(states) {
+      const now = active(), elapsed = now - sampleAt;
+      if (elapsed >= 1000) {
+        speed = Math.round((states - sampleStates) * 1000 / elapsed);
+        sampleAt = now; sampleStates = states;
+      }
+      return { speed, idleMs: lastGain === null ? null : Math.max(0, now - lastGain) };
+    }
+    const finish = (result, aborted = false) => {
+      if (done || runningProof !== cancel) return;
+      done = true;
+      runningProof = null;
+      clearTimeout(pump); clearTimeout(timer);
+      reply(!!result || aborted, result, result || aborted ? '' : 'solver unavailable');
+      scheduleIdleReclaim();
+    };
+    function pause(automatic) {
+      if (done || pausedAt !== null || !report) return;
+      clearTimeout(pump); pausedAt = perfNow();
+      const result = report();
+      result.ms = Math.max(0, result.ms - waited);
+      result.manual = true;
+      progress({ ...stats(result.states), paused: true, automatic, result });
+    }
+    function step() {
+      if (done || pausedAt !== null) return;
+      try {
+        const next = it.next();
+        if (next.done) {
+          next.value.ms = Math.max(0, next.value.ms - waited);
+          finish(next.value);
+          return;
+        }
+        if (autoPause && lastGain !== null && active() - Math.max(lastGain, resumed) >= idleLimit) {
+          pause(true);
+          return;
+        }
+        pump = setTimeout(step, 0);
+      } catch {
+        finish(null);
+      }
+    }
+    const cancel = () => finish(null, true);
+    cancel.control = (command) => {
+      if (done) return;
+      if (command === 'pause') {
+        try { pause(false); } catch { finish(null); }
+      } else if (command === 'resume' || command?.resume) {
+        if (pausedAt !== null) {
+          if (typeof command.autoPause === 'boolean') autoPause = command.autoPause;
+          waited += perfNow() - pausedAt; pausedAt = null;
+          resumed = active(); step();
+        }
+      }
+    };
+    const timer = problem.unlimited ? null : setTimeout(cancel, 8000);
+    runningProof = cancel;
+    sampleAt = active();
+    try {
+      it = search(problem, {
+        progress: (p) => { if (!done) progress({ ...p, ...stats(p.states) }); },
+        onGain: () => { lastGain = active(); },
+        onPauseReport: (fn) => { report = fn; },
+      });
+      pump = setTimeout(step, 0);
+    } catch {
+      finish(null);
+    }
+  }
   function solveInWorker(problem, reply, progress) {
+    if (typeof globalThis.PCPGameRuntime?.compiled === 'function' || typeof Worker !== 'function' || typeof Blob !== 'function' || typeof URL?.createObjectURL !== 'function') {
+      solveInline(problem, reply, progress);
+      return;
+    }
     runningProof?.();
     const source='('+proofWorker.toString()+')(('+globalThis.createMineSolver.toString()+')().search)';
     const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
     let worker;
-    try { worker = new Worker(url); } finally { URL.revokeObjectURL(url); }
+    try { worker = new Worker(url); }
+    catch {
+      URL.revokeObjectURL(url);
+      solveInline(problem, reply, progress);
+      return;
+    } finally { URL.revokeObjectURL(url); }
     const finish = (result,aborted=false) => {
       if (runningProof !== cancel) return;
       runningProof = null; worker.terminate(); clearTimeout(timer);
@@ -1401,6 +1491,13 @@
     }
   }
 
+  if (typeof globalThis.PCPUgHost === 'object' && globalThis.PCPUgHost) {
+    globalThis.PCPUgHost.connect = (port) => {
+      activePort = port;
+      port.onmessage = (e) => { void handleMessage(port, e.data); };
+      port.postMessage({ type: 'ready' });
+    };
+  }
   if (typeof window !== 'undefined' && window.addEventListener) {
     window.addEventListener('unhandledrejection', (e) => { try { e.preventDefault(); } catch {} });
     window.addEventListener('message', (event) => {

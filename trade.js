@@ -65,12 +65,13 @@
         btn.append(el('b',labels[g.idx]),el('span',(scopeMode==='missing'?'未解锁 ':'未拥有 ')+g.items.length+' 种'));
         if(!g.items.length){
           btn.append(el('strong',scopeMode==='missing'?'已全解锁':'均已持有','pcp-swap-ok'));
+        }else if(g.certainTargets>0){
+          btn.append(el('strong',g.certainTargets+' 种可匹配',g.warn?'pcp-swap-warn':'pcp-swap-ok'));
+          if(g.warn){btn.title=g.warn;btn.append(el('small','额度受限','pcp-swap-warn'))}
+          else if(best)btn.append(el('small',best.name+' → '+top.name));
         }else if(g.warn){
           btn.title=g.warn;
-          btn.append(el('strong','暂受限制','pcp-swap-warn'),el('small','查看限制','pcp-swap-warn'));
-        }else if(g.certainTargets>0){
-          btn.append(el('strong',g.certainTargets+' 种可匹配','pcp-swap-ok'));
-          if(best)btn.append(el('small',best.name+' → '+top.name));
+          btn.append(el('strong',best&&!best.short?rate(best.chance):'暂受限制','pcp-swap-warn'),el('small','额度受限','pcp-swap-warn'));
         }else if(best){
           btn.append(el('strong',best.short?'余额不足':rate(best.chance),best.chance===1&&!best.short?'pcp-swap-ok':''));
           btn.append(el('small',best.name+' → '+top.name));
@@ -245,13 +246,12 @@
         return;
       }
       const {active,max,jitter,occupied,limit:cap,left,booked,market}=data;
+      current.firstChild.textContent+='　'+(shiny.checked?'异色':'普通')+' '+active.length+' 笔 · 栏位 '+occupied+'/'+cap;
       if(market){
         const state=['冷清','平稳','活跃','火热'][market.level]||'当前';
-        current.append(el('div',market.speed?'市场 '+state+'　×'+market.speed+' 速 · 下个整点 ×'+(market.next||'未知')+' · 有效期 '+market.life+' 分钟':'市场速度暂不可读，分轮预测待确认。','pcp-swap-quota'));
+        current.append(el('div',market.speed?'市场 '+state+' ×'+market.speed+' · 下个整点 ×'+(market.next||'未知')+' · 有效期 '+market.life+' 分钟':'市场速度暂不可读，分轮预测待确认。','pcp-swap-quota'));
       }
-      current.firstChild.textContent+='　'+(shiny.checked?'异色':'普通')+' '+active.length+' 笔';
-      current.append(el('div','全部栏位 '+occupied+' / '+cap+' · 读取游戏挂单后自动更新','pcp-swap-note'));
-      if(!active.length)current.append(el('div','暂无'+(shiny.checked?'异色':'普通')+'挂单。'+(occupied?'切换上方开关可查看另一种挂单。':'发布后将显示是否预计成功及结算时间。'),'pcp-swap-note'));
+      if(!active.length)current.append(el('div','暂无'+(shiny.checked?'异色':'普通')+'挂单。'+(occupied?'切换上方开关可查看另一种挂单。':'发布后自动更新预计结果。'),'pcp-swap-note'));
       const posted=el('div',null,'mc-grid');if(active.length)current.append(posted);
       for(const e of active){
         const item=el('div',null,'pcp-swap-row'),bio=el('div'),right=el('div',null,'pcp-swap-result');

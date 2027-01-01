@@ -170,20 +170,8 @@ function createPCPGameRuntime() {
     return fn(...names.map((k) => env.g[k]), slot);
   }
 
-  function bootGame(src, opts) {
-    const cfg = opts || {};
-    const real = typeof globalThis !== 'undefined' ? globalThis : self;
-    const env = makeEnv(real, cfg);
-    if (Number.isFinite(cfg.frozenAt)) {
-      let instant = cfg.frozenAt;
-      env.setNow = (n) => { instant = n; };
-      env.g.Date = class extends real.Date {
-        constructor(...args) { super(...(args.length ? args : [instant])); }
-        static now() { return instant; }
-      };
-    }
-    const slot = cfg.slot || { ns: null };
-    const slotName = cfg.slotName || '__pccSlot';
+  // Shared by the extension sandbox and the static user-script build.
+  function prepareGameSource(src, slotName) {
     let code = String(src || '');
     let hooked = 0;
     // Recent bundles populate a plain module table before freezing it.
@@ -221,6 +209,29 @@ function createPCPGameRuntime() {
       }
     }
     if (!hooked) throw new Error('无法识别游戏脚本模块入口');
+    return code;
+  }
+
+  function bootGame(src, opts) {
+    const cfg = opts || {};
+    const real = typeof globalThis !== 'undefined' ? globalThis : self;
+    const env = makeEnv(real, cfg);
+    if (Number.isFinite(cfg.frozenAt)) {
+      let instant = cfg.frozenAt;
+      env.setNow = (n) => { instant = n; };
+      env.g.Date = class extends real.Date {
+        constructor(...args) { super(...(args.length ? args : [instant])); }
+        static now() { return instant; }
+      };
+    }
+    const slot = cfg.slot || { ns: null };
+    const slotName = cfg.slotName || '__pccSlot';
+    if (cfg.compiled) {
+      cfg.compiled(env.g, slot);
+      if (!slot.ns?.Game || !slot.ns.Adventure || !slot.ns.CONFIG || !slot.ns.STORY) throw Error('内置计算规则未就绪');
+      return {ns:slot.ns,env,error:null};
+    }
+    const code = prepareGameSource(src,slotName);
     if (cfg.langSrc) {
       try { runInEnv(env, cfg.langSrc, slot, slotName); } catch {}
     }
@@ -306,7 +317,7 @@ function createPCPGameRuntime() {
     return JSON.parse(JSON.stringify(value));
   }
 
-  return { makeStub, makeCrypto, makeEnv, runInEnv, bootGame, dayRewards, shinyDexIndex, clone };
+  return { makeStub, makeCrypto, makeEnv, prepareGameSource, runInEnv, bootGame, dayRewards, shinyDexIndex, clone };
 }
 if (typeof module === 'object' && module.exports) {
   module.exports = Object.assign(createPCPGameRuntime(), { createPCPGameRuntime });

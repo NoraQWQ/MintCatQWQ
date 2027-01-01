@@ -4,7 +4,41 @@
   let sbFrame=null,sbPort=null,sbBooting=null,sbBundle='',sbSeq=0;
   const sbPending=new Map();
 
+  function bindSandboxPort(port,onReady){
+    port.onmessage=e=>{
+      const msg=e.data;
+      if(!msg)return;
+      if(msg.type==='ready'){
+        sbPort=port;
+        onReady?.(port);
+        return;
+      }
+      if(msg.type==='idle-reset'){
+        sbBundle='';
+        portToGame.postMessage({poolIdle:true});
+        return;
+      }
+      const cb=sbPending.get(msg.id);
+      if(cb){
+        if(msg.proofProgress){cb.progress?.(msg.proofProgress);return}
+        sbPending.delete(msg.id);
+        if(msg.ok)cb.resolve(msg.data);
+        else cb.reject(new Error(msg.error||'sandbox error'));
+      }
+    };
+  }
+
   function openSandbox(){
+    if(chrome?.runtime?.scriptEngine?.ugConnect){
+      if(sbPort)return Promise.resolve(sbPort);
+      return new Promise((resolve,reject)=>{
+        try{
+          const ch=new MessageChannel();
+          bindSandboxPort(ch.port1,resolve);
+          chrome.runtime.scriptEngine.ugConnect(ch.port2);
+        }catch(err){reject(err)}
+      });
+    }
     if(sbPort&&sbFrame?.isConnected)return Promise.resolve(sbPort);
     return new Promise((resolve,reject)=>{
       const url=chrome?.runtime?.getURL?.('ug-sandbox.html');
@@ -18,29 +52,7 @@
       iframe.addEventListener('load',()=>{
         try{
           const ch=new MessageChannel();
-          const port=ch.port1;
-          port.onmessage=e=>{
-            const msg=e.data;
-            if(!msg)return;
-            if(msg.type==='ready'){
-              clearTimeout(timer);
-              sbPort=port;
-              resolve(port);
-              return;
-            }
-            if(msg.type==='idle-reset'){
-              sbBundle='';
-              portToGame.postMessage({poolIdle:true});
-              return;
-            }
-            const cb=sbPending.get(msg.id);
-            if(cb){
-              if(msg.proofProgress){cb.progress?.(msg.proofProgress);return}
-              sbPending.delete(msg.id);
-              if(msg.ok)cb.resolve(msg.data);
-              else cb.reject(new Error(msg.error||'sandbox error'));
-            }
-          };
+          bindSandboxPort(ch.port1,port=>{clearTimeout(timer);resolve(port);});
           iframe.contentWindow.postMessage({type:'spider-ug-sandbox:connect'},'*',[ch.port2]);
         }catch(err){
           clearTimeout(timer);
@@ -70,6 +82,19 @@
   }
 
   async function ensureSandbox(){
+    if(chrome?.runtime?.scriptEngine?.ugConnect){
+      const build=globalThis.PCPLocal?.build||'';
+      const bundle=chrome.runtime.getManifest().version+':'+build+':static';
+      if(sbPort&&sbBundle===bundle)return true;
+      if(sbBooting)return sbBooting;
+      sbBooting=(async()=>{
+        await openSandbox();
+        await sbCall({type:'boot',src:'',bundle},90000);
+        sbBundle=bundle;
+        return true;
+      })().finally(()=>{sbBooting=null;});
+      return sbBooting;
+    }
     const {src,build}=await globalThis.PCPLocal.rules();
     const bundle=chrome.runtime.getManifest().version+':'+build+':'+src.length;
     if(sbPort&&sbFrame?.isConnected&&sbBundle===bundle)return true;
@@ -109,7 +134,8 @@
           try{await ensureSandbox();data=await sbCall(task,90000,p=>port.postMessage({simReply:m.sim,proofProgress:p}));break}
           catch(err){
             sbBundle='';
-            sbFrame?.remove();
+            sbPort?.close();sbPort=null;
+            sbFrame?.remove();sbFrame=null;
             if(attempt)throw err;
           }
         }

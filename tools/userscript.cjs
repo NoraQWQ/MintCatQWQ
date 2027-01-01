@@ -12,40 +12,15 @@ module.exports=function buildUserscript(manifest,files,runner){
     '// @grant        none','// @noframes','// ==/UserScript==',read('NOTICE.txt').split('\n').map(line=>'// '+line).join('\n')].join('\n');
   const media={};
   for(const name of files){
-    if(!/^(icons\/[\w-]+\.(?:png|svg)|atlas\.webp|engine\/(?:app|lang)\.gz)$/.test(name))continue;
+    if(!/^(icons\/[\w-]+\.(?:png|svg)|atlas\.webp|engine\/lang\.gz)$/.test(name))continue;
     media[name]=fs.readFileSync(name).toString('base64');
   }
-  const frames={};
-  for(const page of ['engine/engine.html','ug-sandbox.html','engine/offline.html']){
-    frames[page]=read(page).replace(/<script src="([\w/-]+\.js)"><\/script>/g,(_,src)=>{
-      const target=path.posix.join(path.posix.dirname(page),src);
-      if(!files.includes(target))throw Error('Missing sandbox dependency '+target);
-      return '<script>\n'+read(target).replace(/<\/script/gi,'<\\/script')+'\n</script>';
-    });
-  }
-  // Script managers can run on pages where embedded HTML frames are unavailable.
-  // Keep the existing bridge and the egg calculator private to this script.
-  const eggSource=read('engine/growth.js');
-  const sources=bridge.js.map(read);
-  const nativeIndex=bridge.js.indexOf('mine-native.js');
-  const marker='let NS,port;';
-  if(!sources[nativeIndex]?.includes(marker)||!eggSource.includes('})(globalThis);'))throw Error('请核对培育屋脚本接口');
-  sources[nativeIndex]=sources[nativeIndex].replace(marker,marker+`
-  localEggs=(save,opts)=>{
-    if(!NS?.Game?.sandbox||!NS.Game.S?.trainer)return null;
-    const trainer=NS.Game.S.trainer;
-    if(trainer.id!==save.trainer?.id||trainer.since!==save.trainer?.since)throw Error('存档已切换，请重新读取培育屋。');
-    return eggTools.PCPGrowth.eggs({ns:NS,live:true},save,opts);
-  };`);
   const source=[header,'(()=>{','if(window.top!==window||window.__PCC_ROUTE_PLAN__)return;',
-    'let localEggs; const eggTools={};',
-    eggSource.replace('})(globalThis);','})(eggTools);'),
-    ...sources,
+    require('./script-engine.cjs')(),
+    ...bridge.js.map(read),
     'const resources='+JSON.stringify(media)+';',
-    'const frames='+JSON.stringify(frames)+';',
     'const styles='+JSON.stringify(ui.css.map(read).join('\n'))+';',
     'const version='+JSON.stringify(manifest.version)+';',
-    'const runner='+JSON.stringify(runner)+';',
     read('tools/userscript-runtime.js'),'function mount(){',
     ...ui.js.map(name=>'\n// '+name+'\n'+read(name)+'\n;'),
     '}','if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start,{once:true});else start();','})();\n'].join('\n').replaceAll('\r\n','\n');
