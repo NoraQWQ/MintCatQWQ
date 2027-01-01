@@ -23,8 +23,24 @@ module.exports=function buildUserscript(manifest,files,runner){
       return '<script>\n'+read(target).replace(/<\/script/gi,'<\\/script')+'\n</script>';
     });
   }
+  // Script managers can run on pages where embedded HTML frames are unavailable.
+  // Keep the existing bridge and the egg calculator private to this script.
+  const eggSource=read('engine/growth.js');
+  const sources=bridge.js.map(read);
+  const nativeIndex=bridge.js.indexOf('mine-native.js');
+  const marker='let NS,port;';
+  if(!sources[nativeIndex]?.includes(marker)||!eggSource.includes('})(globalThis);'))throw Error('请核对培育屋脚本接口');
+  sources[nativeIndex]=sources[nativeIndex].replace(marker,marker+`
+  localEggs=(save,opts)=>{
+    if(!NS?.Game?.sandbox||!NS.Game.S?.trainer)return null;
+    const trainer=NS.Game.S.trainer;
+    if(trainer.id!==save.trainer?.id||trainer.since!==save.trainer?.since)throw Error('存档已切换，请重新读取培育屋。');
+    return eggTools.PCPGrowth.eggs({ns:NS,live:true},save,opts);
+  };`);
   const source=[header,'(()=>{','if(window.top!==window||window.__PCC_ROUTE_PLAN__)return;',
-    ...bridge.js.map(read),
+    'let localEggs; const eggTools={};',
+    eggSource.replace('})(globalThis);','})(eggTools);'),
+    ...sources,
     'const resources='+JSON.stringify(media)+';',
     'const frames='+JSON.stringify(frames)+';',
     'const styles='+JSON.stringify(ui.css.map(read).join('\n'))+';',

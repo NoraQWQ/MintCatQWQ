@@ -355,7 +355,7 @@ window.addEventListener('message',pair);
     return (hit + 0.5) / (take + 0.5);
   }
   const ugResults = { daily: null };
-  const clampScan=n=>Number.isInteger(n)?Math.max(0,Math.min(1000,n)):450;
+  const clampScan=n=>Number.isInteger(n)?Math.max(0,Math.min(1000,n)):420;
   let ugJob = null, ugCompleted = null;
   // A new expedition increments n even when it is collected before we poll.
   // Normal progress (including reaching the end) is not a recall or a collection.

@@ -520,3 +520,9 @@ img.mc-fruit{width:18px;height:18px;object-fit:contain;image-rendering:pixelated
 #pcp-panel #pcp-trade .pcp-swap-target-card{cursor:pointer}
 #pcp-panel #pcp-trade .pcp-swap-target-card:hover{border-color:var(--accent)}
 #pcp-panel #pcp-trade .pcp-swap-back{padding:3px 9px;min-height:28px;font-size:12px;border-radius:8px;flex:none}
+
+/* 刺刺耳皮丘与蛋闪序列共用最低阶位标记。 */
+#pcp-panel #pg-egg-body .pg-spike-line{display:flex;align-items:center;gap:6px;flex:1 1 100%;min-width:0}
+#pcp-panel #pg-egg-body .pg-spike-line .pg-spike-pos{flex:1;min-width:0;width:auto;color:inherit}
+#pcp-panel #pg-egg-body .pg-spike-line b{flex:none;font-size:12px;line-height:1.5;white-space:nowrap;color:var(--accent);border:1px solid currentColor;border-radius:7px;padding:1px 7px}
+#pcp-panel #pg-egg-body .pg-spike-line b.pg-hit{color:var(--pg-star)}

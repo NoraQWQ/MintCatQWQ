@@ -135,6 +135,7 @@ function mount(readSave,iconImg){
   const stopButton=byId('mine-stop'),progress=byId('mine-progress');
 
   const progressRow=byId('mine-progress-row'),percent=byId('mine-percent'),elapsed=byId('mine-elapsed');
+  const defaultScanDepth=420;
   const scanDepthKey='mineScanDepthV2',scanTripsKey='mineScanTrips',foldKey='mineFoldStates';
   const completedTime=byId('mine-completed-time'),finished=byId('mine-finished');
   const tiers=['常见','少见','稀有','传说','至尊'];
@@ -874,7 +875,7 @@ function mount(readSave,iconImg){
       }
       return card;
     }
-    let request=0,reading=false,stamp='',selectedDay='',scanDepth=450,scanTrips=10,settingsReady=false;
+    let request=0,reading=false,stamp='',selectedDay='',scanDepth=defaultScanDepth,scanTrips=10,settingsReady=false;
     let lastData=null;
 
     const expandedXray=new Set();
@@ -938,7 +939,7 @@ function mount(readSave,iconImg){
       }
     }
 
-    const validScanDepth=v=>Number.isInteger(v)?Math.max(0,Math.min(1000,v)):450;
+    const validScanDepth=v=>Number.isInteger(v)?Math.max(0,Math.min(1000,v)):defaultScanDepth;
     const validScanTrips=v=>Number.isInteger(v)&&v>=5&&v<=50?v:10;
 
     function loadTrainer(){
@@ -947,7 +948,7 @@ function mount(readSave,iconImg){
       foldStates.clear();expandedXray.clear();setClock(null);
       results.replaceChildren();status.textContent='';settingsReady=false;
       const owner=trainer;
-      scanTrips=10;verify='off';autoPause=true;scanDepth=450;quality=4;type='';goal='supreme';
+      scanTrips=10;verify='off';autoPause=true;scanDepth=defaultScanDepth;quality=4;type='';goal='supreme';
       return Promise.all([prefs.get(['gemQuality','gemType','mineScanDepth',scanDepthKey,scanTripsKey,foldKey,'mineSupremeOnly']),planStore(owner).catch(()=>[])]).then(([data,saved])=>{
       if(owner!==trainer)return;
       plans=saved;viewId=plans.at(-1)?.id||'';
@@ -959,7 +960,7 @@ function mount(readSave,iconImg){
       }
       branchState.clear();
       // Upgrade the old ceiling once. Subsequent explicit choices, including 400, win.
-      scanDepth=validScanDepth(data[scanDepthKey]??(Number(data.mineScanDepth)===400?450:data.mineScanDepth));
+      scanDepth=validScanDepth(data[scanDepthKey]??(Number(data.mineScanDepth)===400?defaultScanDepth:data.mineScanDepth));
       scanTrips=validScanTrips(data[scanTripsKey]);
 
       if(data[foldKey]&&typeof data[foldKey]==='object'){

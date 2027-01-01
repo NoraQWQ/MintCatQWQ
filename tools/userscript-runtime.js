@@ -16,7 +16,7 @@ function resourceURL(file){
   }
   return urls.get(file);
 }
-const chrome={runtime:{ios:true,readBytes:bytes,getURL:resourceURL,getManifest:()=>({version}),
+const chrome={runtime:{ios:true,readEggs:localEggs,readBytes:bytes,getURL:resourceURL,getManifest:()=>({version}),
   catchWorker(){
     const url=URL.createObjectURL(new Blob([runner],{type:'text/javascript'}));
     try{return new Worker(url)}finally{URL.revokeObjectURL(url)}

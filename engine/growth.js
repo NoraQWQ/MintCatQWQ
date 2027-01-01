@@ -72,11 +72,11 @@
       candyXP:S.candy.size.map(x=>ns.CONFIG.EXP_CANDIES['exp-candy-'+x].xp),xpMult:cfg.SHINY_CANDY_MULT,minutes:cfg.CANDY_MIN,geodeOpen:G.supportOpen('geode')};
   }
 
-  function eggs({ns}, save, opts={}) {
+  function eggs({ns,live=false}, save, opts={}) {
     const G = ns.Game;
     if (save?.trainer?.id == null || save.trainer.since == null) throw Error('未读到训练家信息，请进入游戏后刷新。');
     if (!G.fixedRoll || !G.eggRate) throw Error('当前游戏没有提供本地蛋判定。');
-    return withTravel(ns.STORY,save,()=>G.sandbox(clone(save), () => {
+    const compute=()=>G.sandbox(clone(save), () => {
       const pen = G.pension();
       // Follow the game's one-off migration on the sandbox copy only.
       if(!pen.supIn&&!G.penSupports().length){
@@ -132,7 +132,9 @@
         special.sparkRate=odds[2];
         special.berryRate=odds[3];
         let twin=false;
-        for(let i=wait.length;i<special.limit&&(!special.next||!special.shiny);i++){
+        // 共享一遍判定，额外查找需要闪百的蛋位，不延长原有的首闪搜索上限。
+        const boostLimit=50000;
+        for(let i=wait.length;i<special.limit&&(!special.shiny||(!special.boostShiny&&i<boostLimit));i++){
           const k=next+i;
           if(twin){twin=false;continue}
           if(G.fixedRoll('egg',k,2)>=sp.rate){twin=two>0&&G.fixedRoll('two',k)*100<two*100;continue}
@@ -140,6 +142,9 @@
           if(!special.next){special.next=i+1;special.k=k}
           const needTier=allOdds[2+boost].findIndex(r=>roll<r);
           if(special.bestShiny==null&&needTier>=0){special.bestShiny=i+1;special.bestTier=needTier}
+          if(!special.boostShiny&&i<boostLimit&&needTier>0){
+            special.boostShiny=i+1;special.boostTier=needTier;
+          }
           // sp=2 is the current game's shiny-parent rate.
           if(!special.shiny&&roll<odds[2+boost]){special.shiny=i+1;special.shinyTier=needTier}
         }
@@ -162,7 +167,9 @@
       return {ok:true,next,start,sd,support,rates,rows,parents,reason,special,queued:wait.length,
         mixed:byRegion.size>1&&[...byRegion.values()].some(a=>a.some((r,i)=>r!==rates[i])),
         fed:+pen.bx||0,stock:G.itemCount(cfg.SHINY_BERRY||'belue-berry')};
-    }));
+    });
+    // The running game already has the right regions open. Never toggle its story flags.
+    return live?compute():withTravel(ns.STORY,save,compute);
   }
 
   // Match normal online KO rewards, before the member-specific multipliers.

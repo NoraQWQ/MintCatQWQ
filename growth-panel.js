@@ -355,6 +355,10 @@
     }
     async function query(type,save,opts) {
       if (!save) throw Error('请先进入游戏并读取存档。');
+      if(type==='eggs'&&chrome.runtime.ios&&chrome.runtime.readEggs){
+        const result=chrome.runtime.readEggs(save,opts);
+        if(result)return result;
+      }
       await bootEngine();
       const {res} = await call(type,{save,opts},type==='pace'?120000:45000);
       if (!res?.ok) throw Error(res?.error || '未能读取游戏数据。');
@@ -370,13 +374,6 @@
         (d.queued?' · '+d.queued+' 枚待入栏先占序号，入栏后请复核':'')+(d.reason?' · '+d.reason+'，下表仅试算闪光':'');
       const position=n=>n?'第 '+n.toLocaleString()+' 颗蛋':'未来 '+s.limit?.toLocaleString()+' 颗内未命中';
       const tip=s.reason||('刺刺耳皮丘 · '+position(s.next));
-      const shinyTip=(()=>{
-        if(s.reason)return '';
-        const base=position(s.shiny)+(s.shiny&&s.shinyTier>0?'（需 '+tierName(s.shinyTier)+'）':'');
-        const earlier=s.bestShiny&&(!s.shiny||s.bestShiny<s.shiny)
-          ?' · 提早：第 '+s.bestShiny.toLocaleString()+' 颗蛋（'+tierName(s.bestTier)+'）':'';
-        return base+earlier;
-      })();
       const names=['普通','普通＋果','闪光','闪光＋果'];
       const heads=names.map((v,i)=>'<th>'+v+'<small>'+(d.mixed?'随地区':pct(rates[i]))+'</small></th>').join('');
       const stats=names.map((v,i)=>{
@@ -388,18 +385,22 @@
           :(any.length?'满阶首闪第 '+(any[0].k-next+1)+' 枚':'本段未中');
         return '<div><span>'+v+'</span><b>'+hits.length+' 闪</b><small>'+sub+'</small></div>';
       }).join('');
-      const eggCell=(t,hit)=>{
-        if(t<0)return '<td>普</td>';
-        if(t===0)return '<td class="pg-hit" title="无需放闪百即可出闪（×1）">★ 闪</td>';
-        const mult=tiers[t],label=tierName(t);
-        const desc=(t-1)+'阶及以上异色百变怪可出闪'+(t===7?'（5阶＋比克提尼）':'')+(mult?' · ×'+mult:'');
-        return '<td class="'+(hit?'pg-hit pg-hit-ditto':'pg-hit-need')+'" title="'+esc(desc)+'">'+label+'</td>';
+      const tierBadge=(t,hit,tag)=>{
+        const mult=tiers[t];
+        const desc=t===0?'普通百变怪即可出闪（×1）':(t-1)+'阶及以上异色百变怪可出闪'+(t===7?'（5阶＋比克提尼）':'')+(mult?' · ×'+mult:'');
+        const cls=t===0?'pg-hit':hit?'pg-hit pg-hit-ditto':'pg-hit-need';
+        return '<'+tag+' class="'+cls+'" title="'+esc(desc)+'">'+(t===0?'★ 闪':tierName(t))+'</'+tag+'>';
       };
+      const eggCell=(t,hit)=>t<0?'<td>普</td>':tierBadge(t,hit,'td');
+      const spikeLine=(label,n,t)=>'<strong class="pg-spike-line">'+iconImg(17201,'mc-inline',true)+
+        '<span class="pg-spike-pos">'+label+' · '+esc(position(n))+'</span>'+(n&&t>=0?tierBadge(t,s.sd>=tiers[t],'b'):'')+'</strong>';
+      const shinyTip=s.reason?'':spikeLine('闪光刺刺耳皮丘',s.shiny,s.shinyTier)+
+        (s.boostShiny&&s.boostShiny!==s.shiny?spikeLine(!s.shiny||s.boostShiny<s.shiny?'闪百可提前':'闪百加成',s.boostShiny,s.boostTier):'');
       const html=rows.map((r,i)=>'<tr'+(r.spike?' class="pg-spike"':i?'':' class="pg-now"')+'><th>'+(i+1)+'<small>k='+r.k+'</small></th><td>'+
         esc(r.queued?'排队蛋':parent(r.parent))+(r.spike?'<b> 刺刺耳</b>':r.second?'<b> 双蛋②</b>':r.locked?' · 锁闪':'')+'</td>'+
         r.hits.map((hit,c)=>eggCell(r.minTiers?r.minTiers[c]:(hit?0:-1),hit)).join('')+'</tr>').join('');
       const markup='<div class="pg-pick"><b>'+iconImg(25,'mc-inline',false)+'固定皮卡丘亲代 · 关都</b><strong>'+iconImg(17201,'mc-inline',false)+esc(tip)+'</strong>'+
-        (s.reason?'':'<strong>'+iconImg(17201,'mc-inline',true)+'闪光刺刺耳皮丘 · '+esc(shinyTip)+'</strong><span>当前百变怪 ×'+s.sd+' · 出形态 '+pct(s.rate)+' · 闪光亲代判闪 '+pct(s.sparkRate)+(d.fed?'（果效内 '+pct(s.berryRate)+'）':'')+'</span><small>从下颗蛋起算，含排队占位，仅计已有果效。无需放亲本即可试算，实际产蛋仍需满足游戏条件。</small>')+
+        (s.reason?'':shinyTip+'<span>当前百变怪 ×'+s.sd+' · 出形态 '+pct(s.rate)+' · 闪光亲代判闪 '+pct(s.sparkRate)+(d.fed?'（果效内 '+pct(s.berryRate)+'）':'')+'</span><small>按闪光皮卡丘亲代试算，从下颗蛋起计入排队占位和已有果效。请在产蛋前放入所需的百变怪。</small>')+
         (s.stock.length||s.owned?'<span>'+esc([s.stock.length?'现有蛋位 '+s.stock.join('、'):'',s.owned?'已持有，再孵出会转家族经验':''].filter(Boolean).join(' · '))+'</span>':'')+'</div>'+
         '<div class="pg-metrics">'+stats+'</div><p class="pg-note">「★ 闪」无需闪百即可出闪；「N阶闪百」代表放入 N 阶及以上异色百变怪可出闪（6阶需 5阶＋比克提尼），金色表示当前培育屋已达标。实际以服务器判定为准。</p>'+
         '<div class="egg-list"><table><thead><tr><th>第几枚</th><th>亲本位置</th>'+heads+'</tr></thead><tbody>'+html+'</tbody></table></div>';
