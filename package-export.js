@@ -29,8 +29,8 @@
     end.setUint32(12,total,true);end.setUint32(16,size,true);
     return new Blob([...local,...central,end],{type:'application/zip'});
   }
-  async function prepare(js){
-    $('pkg-zip').disabled=$('pkg-js').disabled=true;
+  async function prepare(){
+    $('pkg-zip').disabled=true;
     const msg=$('pkg-status');
     try{
       msg.textContent='正在整理本机文件…';
@@ -42,14 +42,14 @@
           return {name,data:await r.arrayBuffer()};
         })));
       }
-      const blob=js?new Blob([pcpMakeIOS(files,version)],{type:'text/javascript;charset=utf-8'}):zip(files);
-      const link=document.createElement('a');link.download='薄荷猫QWQ-v'+version+(js?'.user.js':'.zip');
+      const blob=zip(files);
+      const link=document.createElement('a');link.download='薄荷猫QWQ-v'+version+'.zip';
       link.href=URL.createObjectURL(blob);document.body.append(link);link.click();link.remove();
       setTimeout(()=>URL.revokeObjectURL(link.href),60000);msg.textContent='已生成 '+link.download;
     }catch(e){msg.textContent='导出失败。'+e.message}
-    finally{$('pkg-js').disabled=$('pkg-zip').disabled=false}
+    finally{$('pkg-zip').disabled=false}
   }
   $('package-version').textContent='v'+version;
-  $('pkg-zip').onclick=()=>prepare(false);$('pkg-js').onclick=()=>prepare(true);
+  $('pkg-zip').onclick=prepare;
   pcpRenderNews($('mc-news'));
 })();

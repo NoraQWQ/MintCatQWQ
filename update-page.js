@@ -40,14 +40,17 @@
   function controls(){
     for(const btn of document.querySelectorAll('button'))btn.disabled=busy&&btn.id!=="manage";
     $('install').disabled=busy||!dir||!info?.newer;
-    $('desktop').hidden=!desktop;
+    $('folder-actions').hidden=!desktop;
+    $('manage').hidden=!desktop;
     $('install').textContent=info?.newer?'一键覆盖安装':info?'暂无新版':'等待检查';
     $('choose').textContent=dir?'更换文件夹':'选择插件文件夹';
-    $('download').hidden=!info||(!info.newer&&info.version!==updates.current);
-    $('download-ios').hidden=$('download').hidden;
+    $('download').disabled=busy||!info||(!info.newer&&info.version!==updates.current);
+    $('download-ios').disabled=busy;
+    $('download-ios').textContent=info?.newer?'下载 JS':'下载本版 JS';
     $('restore').hidden=!desktop||!backup;
     if(backup)$('restore').textContent='恢复 v'+backup.old+' 的备份';
-    if(dir)$('folder').textContent='已选文件夹「'+dir.name+'」。先备份再覆盖，写完立即返回游戏并刷新一次。';
+    if(!desktop)$('folder').textContent='电脑支持文件夹覆盖更新。当前浏览器不能写入目录，请下载 ZIP 或 iOS 脚本。';
+    else if(dir)$('folder').textContent='已选文件夹「'+dir.name+'」。先备份再覆盖，写完立即返回游戏并刷新一次。';
   }
   async function run(fn){
     if(busy)return;
@@ -58,7 +61,7 @@
   }
   async function check(){
     info=null;
-    $('notes').hidden=true;$('notes').replaceChildren();
+    $('changes').hidden=true;$('changes').open=false;$('notes').replaceChildren();
     $('result').textContent='正在检查新版本…';
     $('message').textContent='正在检查更新并验证作者签名。';
     try{
@@ -69,10 +72,12 @@
       if(newer||same)for(const note of info.changelog){
         const line=document.createElement('li');line.textContent=note;$('notes').append(line);
       }
-      $('notes').hidden=!$('notes').childElementCount;
+      $('changes').hidden=!$('notes').childElementCount;
+      $('changes').querySelector('summary').textContent=(newer?'新版说明':'本版说明')+' · v'+info.version;
+      $('meter').hidden=true;
     }catch(err){
       $('result').textContent='暂时无法检查更新';
-      $('message').textContent=err.message;
+      $('message').textContent=err.message;$('meter').hidden=true;
     }
   }
   async function fetchZip(){
@@ -131,17 +136,67 @@
     link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000);
     progress('校验通过，已发起 ZIP 下载。解压后重新加载扩展并刷新游戏页。');
   });
-  $('download-ios').onclick=()=>run(async()=>{
-    const bytes=await fetchZip();
-    progress('正在从已校验的安装包生成 iOS 脚本…');
-    const files=await installer.unpack(bytes,info.version);
-    const script=pcpMakeIOS(files,info.version);
-    const link=document.createElement('a');
-    link.download='薄荷猫QWQ-v'+info.version+'.user.js';
-    link.href=URL.createObjectURL(new Blob([script],{type:'text/javascript;charset=utf-8'}));
-    link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000);
-    progress('已发起 iOS 脚本下载。请在用户脚本管理器中导入并启用，再刷新游戏。');
-  });
+  // The signed ZIP binds the exact length and digest of a separately built
+  // public user script. This page only downloads bytes, never executes them.
+  async function iosDownload(currentOnly){
+    const version=!currentOnly&&info?.newer?info.version:updates.current;
+    if(!/^\d+\.\d+\.\d+$/.test(version))throw Error('无效的版本号。');
+    let meta;
+    if(version===updates.current){
+      meta=await (await fetch(chrome.runtime.getURL('ios-release.json'))).json();
+    }else{
+      const files=await installer.unpack(await fetchZip(),version);
+      const rec=files.find(f=>f.name==='ios-release.json');
+      if(!rec)throw Error('这个版本缺少 iOS 校验信息。');
+      meta=JSON.parse(new TextDecoder().decode(rec.data));
+    }
+    if(meta.version!==version||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>16000000||!/^[a-f0-9]{64}$/.test(meta.sha256))throw Error('脚本校验信息无效。');
+    const name='MintCatQWQ-v'+version+'.user.js';
+    progress('正在下载并核对 iOS 脚本 v'+version+'…');
+    const releaseUrl='https://github.com/NoraQWQ/MintCatQWQ/releases/download/v'+version+'/'+name;
+    const apiUrl='https://api.github.com/repos/NoraQWQ/MintCatQWQ/contents/downloads/'+name+'?ref=v'+version;
+    const allowedHosts=new Set(['github.com','objects.githubusercontent.com','release-assets.githubusercontent.com','api.github.com']);
+    const routes=[
+      {label:'GitHub Releases · iOS',url:releaseUrl,opt:{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'follow'}},
+      {label:'GitHub API · iOS',url:apiUrl,opt:{headers:{Accept:'application/vnd.github.raw+json'},credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error'}}
+    ];
+    let lastErr;
+    for(let idx=0;idx<routes.length;idx++){
+      const rt=routes[idx];
+      const ctl=new AbortController(),timeout=setTimeout(()=>ctl.abort(),75000);
+      try{
+        const res=await fetch(rt.url,{...rt.opt,signal:ctl.signal});
+        if(!res.ok||!res.body)throw Error('HTTP '+res.status);
+        const finalUrl=new URL(res.url||rt.url);
+        if(finalUrl.protocol!=='https:'||!allowedHosts.has(finalUrl.hostname))throw Error('下载地址不在允许列表。');
+        const input=res.body.getReader(),bytes=new Uint8Array(meta.size);
+        let size=0;
+        const tick=done=>report({label:rt.label,attempt:idx+1,max:routes.length,size,total:meta.size,done});
+        tick(false);
+        for(;;){
+          const {done,value}=await input.read();
+          if(done)break;
+          if(size+value.length>meta.size){ctl.abort();throw Error('脚本大小不匹配，下载已停止。')}
+          bytes.set(value,size);size+=value.length;tick(false);
+        }
+        const hash=await crypto.subtle.digest('SHA-256',bytes);
+        if(size!==meta.size||Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')!==meta.sha256)throw Error('脚本校验失败，未保存文件。');
+        tick(true);
+        const link=document.createElement('a');
+        link.download='薄荷猫QWQ-v'+version+'.user.js';
+        link.href=URL.createObjectURL(new Blob([bytes],{type:'text/javascript;charset=utf-8'}));
+        link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+        progress('脚本校验通过，请在 iOS 用户脚本管理器中导入并启用。');
+        return;
+      }catch(err){
+        lastErr=err;
+      }finally{clearTimeout(timeout)}
+    }
+    if(lastErr?.name==='AbortError'||lastErr instanceof TypeError)throw Error('iOS 脚本下载中断，请稍后再试。');
+    throw Error(lastErr?.message&&!/^HTTP /.test(lastErr.message)?lastErr.message:'无法下载该版本 JS，请稍后重试。');
+  }
+  $('download-ios').onclick=()=>run(()=>iosDownload(false));
+  if($('pkg-js'))$('pkg-js').onclick=()=>run(()=>iosDownload(true));
   $('check').onclick=()=>run(check);
   run(async()=>{
 

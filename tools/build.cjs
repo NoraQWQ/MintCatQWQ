@@ -53,16 +53,15 @@ const files=['package-files.js'];
 // No personal working files, old simulators, tests or repository metadata.
 const names=new Set([...manifest.content_scripts.flatMap(x=>[...x.js,...(x.css||[])]),
   'manifest.json','NOTICE.txt','LICENSE','README.md','TRAINING.md','atlas.webp','offline.html','ug-sandbox.html','ug-sandbox.js','ug-solver.js',
-  'update.html','updates.js','install.js','ios-export.js','update.css','update-page.js','package-export.js']);
-for(const file of names)if(!file.includes('/')&&fs.existsSync(file))files.push(file);
+  'update.html','updates.js','install.js','ios-release.json','update.css','update-page.js','package-export.js']);
+for(const file of names)if(!file.includes('/')&&(file==='ios-release.json'||fs.existsSync(file)))files.push(file);
 for(const dir of ['engine','icons'])for(const name of fs.readdirSync(dir)){
   if(/^[\w-]+\.(html|js|gz|png|webp|svg)$/.test(name))files.push(dir+'/'+name);
 }
 files.sort();
 for(const name of files)if(!/^[A-Za-z0-9_][A-Za-z0-9_.-]*(\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$/.test(name))throw Error('异常文件名 '+name);
 fs.writeFileSync('package-files.js','globalThis.PCPFiles='+JSON.stringify(files,null,2)+';\n');
-require('../ios-export.js');
-const js=pcpMakeIOS(files.map(name=>({name,data:fs.readFileSync(name)})),version);
+const js=require('./userscript.cjs')(manifest,files,runner);
 new vm.Script(js);
 new vm.Script(runner);
 fs.writeFileSync(path.join(out,base+'.user.js'),js);

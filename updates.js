@@ -187,6 +187,29 @@ if(typeof document==='undefined'){
       .filter(t=>Number.isInteger(t.id)&&!t.discarded&&!t.pendingUrl);
     await Promise.allSettled(games.map(t=>tabs.reload(t.id)));
   });
+  async function openUpdatePage(tab){
+    const url=chrome.runtime.getURL('update.html');
+    const win=Number.isInteger(tab?.windowId)&&chrome.windows?.get?await chrome.windows.get(tab.windowId).catch(()=>null):null;
+    if(win?.type==='normal'&&Number.isInteger(tab?.id)){
+      try{await tabs.create({url,windowId:tab.windowId,openerTabId:tab.id,active:true});return true}catch{}
+    }
+    if(chrome.windows?.getAll){
+      try{
+        const normals=await chrome.windows.getAll({windowTypes:['normal']});
+        const target=normals.find(w=>w.focused)||normals[0];
+        if(Number.isInteger(target?.id)){
+          await tabs.create({url,windowId:target.id,active:true});
+          await chrome.windows.update(target.id,{focused:true}).catch(()=>{});
+          return true;
+        }
+      }catch{}
+    }
+    try{await tabs.create({url,active:true});return true}catch{}
+    if(chrome.windows?.create){
+      try{await chrome.windows.create({url,type:'normal',focused:true});return true}catch{}
+    }
+    return false;
+  }
   let pending,lastCheck=null;
   chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
     if(sender.id!==chrome.runtime.id)return;
@@ -194,10 +217,13 @@ if(typeof document==='undefined'){
       ensureGuard(msg.popupWindowId,msg.gameWindowId,msg.gameId).then(()=>reply(true),()=>reply(false));
       return true;
     }
-    if(!sender.tab || sender.frameId!==0)return;
+    if(sender.frameId!==0)return;
     if(msg?.type==='pcp-open-update'){
-      tabs.create({url:chrome.runtime.getURL('update.html'),windowId:sender.tab.windowId,openerTabId:sender.tab.id}).then(()=>reply(true),()=>reply(false));
-    }else if(msg?.type==='pcp-open-offline'&&/^pcp-watch-[a-f0-9-]{36}$/.test(msg.key||'')){
+      openUpdatePage(sender.tab).then(reply,()=>reply(false));
+      return true;
+    }
+    if(!sender.tab)return;
+    if(msg?.type==='pcp-open-offline'&&/^pcp-watch-[a-f0-9-]{36}$/.test(msg.key||'')){
       const game=sender.tab;
       chrome.windows.create({url:chrome.runtime.getURL('offline.html')+'#'+msg.key,type:'popup',width:430,height:680,focused:true})
         .then(async w=>{

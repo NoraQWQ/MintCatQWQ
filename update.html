@@ -5,37 +5,34 @@
 <body><main>
 <header><img src="icons/icon48.png" width="42" height="42" alt=""><div><strong>薄荷猫QWQ</strong><small>by NoraQWQ</small></div><span id="current"></span></header>
 <article>
-<div class="eyebrow">插件更新 · 免登录</div>
+<div class="headline"><div class="eyebrow">插件更新 · 免登录</div><button id="check">重新检查</button></div>
 <h1 id="result" aria-live="polite">正在检查新版本…</h1>
 <p id="message">正在检查更新并验证作者签名。</p>
-<section id="desktop" hidden>
-<h2>文件夹覆盖更新</h2>
-<p id="folder">请选择当前插件文件夹（含 manifest.json）。安装前请保存游戏进度，写完立即返回游戏并刷新一次。</p>
-<div class="buttons"><button id="choose">选择插件文件夹</button><button id="install" class="primary" disabled>一键覆盖安装</button></div>
+<section id="desktop">
+<div class="method"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg><h2>电脑端</h2><span>文件夹覆盖</span></div>
+<p id="folder">选择含 manifest.json 的原插件文件夹。先备份再覆盖，完成后刷新游戏一次。</p>
+<div class="buttons" id="folder-actions"><button id="choose">选择插件文件夹</button><button id="install" class="primary" disabled>一键覆盖安装</button></div>
 </section>
-<ul id="notes" hidden></ul>
-<div class="buttons">
-<button id="check">重新检查</button>
-<button id="download" hidden>下载 ZIP</button>
-<button id="download-ios" hidden>下载 iOS JS</button>
+<div class="platforms">
+<section><div class="method"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg><h2>安卓手机</h2></div>
+<p>解压 ZIP，在支持扩展的浏览器中加载。</p><button id="download" disabled>下载 ZIP</button></section>
+<section><div class="method"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H5v16h14V8l-4-4H9zm5 0v5h5M9 12l-2 2 2 2m6-4 2 2-2 2"/></svg><h2>iOS 端</h2></div>
+<p>将 .user.js 导入用户脚本管理器并启用。</p><button id="download-ios" disabled>下载 JS</button></section>
 </div>
-
 <p id="progress" role="status"></p>
 <div id="meter" hidden>
 <div class="stats"><span id="route"></span><b id="rate"></b></div>
 <progress id="bar" max="100" aria-label="下载进度"></progress>
 <div id="amount"></div></div>
+<details id="changes" hidden><summary>新版说明</summary><ul id="notes"></ul></details>
 <div class="buttons extra"><button id="restore" hidden>恢复上次备份</button><button id="manage">打开管理扩展</button></div>
 
 
-  <section class="mc-package">
-    <h2>本机版本 <span id="package-version"></span></h2>
-    <p>可随时导出已安装的版本。文件只包含插件，不含存档或账号数据。</p>
-    <div class="buttons"><button type="button" class="primary" id="pkg-zip">下载本版 ZIP</button><button type="button" id="pkg-js">下载本版 JS</button></div>
-    <small id="pkg-status" role="status"></small>
-  </section>
-  <section class="mc-archive"><h2>更新公告</h2><div id="mc-news"></div></section>
+  <details class="mc-package"><summary>导出本机版本 <span id="package-version"></span></summary>
+    <p>本机 ZIP 仅包含插件文件。iOS 脚本需联网下载。</p>
+    <div class="buttons"><button id="pkg-zip">导出本版 ZIP</button><button id="pkg-js">下载本版 JS</button></div>
+    <small id="pkg-status" role="status"></small></details>
+  <details class="mc-archive"><summary>已安装版本与历史公告</summary><div id="mc-news"></div></details>
 </article>
-<footer><strong>手动安装</strong>
-<p>电脑端解压 ZIP 并重新加载扩展。iOS 端将 .user.js 导入支持页面环境和文档启动时运行的用户脚本管理器，允许访问游戏站点，保留一份启用的脚本。若游戏页面没有自动刷新，请手动刷新。检查更新无需 GitHub 账号，不会上传游戏存档。</p></footer>
-</main><script src="updates.js"></script><script src="install.js"></script><script src="ios-export.js"></script><script src="update-page.js"></script><script src="game-news.js"></script><script src="package-files.js"></script><script src="package-export.js"></script></body></html>
+<footer>覆盖前请保存游戏进度。电脑也可下载 ZIP，解压后重新加载扩展。安装时只启用一个版本。</footer>
+</main><script src="updates.js"></script><script src="install.js"></script><script src="update-page.js"></script><script src="game-news.js"></script><script src="package-files.js"></script><script src="package-export.js"></script></body></html>

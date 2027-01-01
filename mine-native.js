@@ -2346,7 +2346,15 @@ window.addEventListener('message',pair);
     // Freeze the same combat inputs across pauses. A dispatch removes a few
     // teams, but does not invalidate unrelated replays for the same run/sky.
     const rated=pool.slice().sort((a,b)=>b.power-a.power);
-    const ps=rated.slice(0,36);
+    const ps=[];
+    let megas=0;
+    const megaCap=Math.max(count,10);
+    for(let idx=0;idx<rated.length&&ps.length<36;idx++){
+      const p=rated[idx],isMega=!!NS.FORMS?.isMega?.(p.mon.id);
+      if(isMega&&megas>=megaCap&&rated.length-idx>36-ps.length)continue;
+      if(isMega)megas++;
+      ps.push(p);
+    }
     const blocked=ps.map(p=>ps.map(q=>p===q||!ugCanGo([p,q])));
     job.tests=[];
     const draw=ps.map((_,i)=>i);
@@ -2774,25 +2782,69 @@ window.addEventListener('message',pair);
       };
       const flush=async stage=>{
         if(!queue.length)return;
-        job.stage=stage;job.total=job.done+queue.length+1;
-        await replay();
+        const batchTotal=queue.length;
+        let localDone=0;
+        const tasks=queue.splice(0);
+        job.stage=stage+' · 0/'+batchTotal;job.total=job.done+batchTotal+1;
+        await ugRunPool(tasks,async({row,th,run})=>{
+          const {team,start}=row;
+          const uids=team.mons.map(m=>m.uid);
+          const res=await simulateAction(history,job,{uids,themeKey:th,start,seed:run});
+          row.samples.set(th,res);job.done++;localDone++;
+          job.stage=stage+' · '+localDone+'/'+batchTotal;
+          const ceil=verifying?87:98;
+          job.pct=Math.max(job.pct||8,Math.min(ceil,8+(ceil-8)*job.done/Math.max(1,job.total)));
+        },job,job.useSandbox?Math.max(1,job.workers):1);
       };
       // A high scan ceiling is not evidence the party can reach it. Test
-      // actual combat at every unlocked double start, on each possible theme.
+      // actual combat at non-dominated dual starts without duplicating
+      // dominated low-floor starts across all unknown tunnels.
+      const generalTop=[];
+      for(const p of rated){
+        if(ugCanGo([...generalTop,p]))generalTop.push(p);
+        if(generalTop.length===3)break;
+      }
+      const counterCache=new Map();
+      const counterTeamFor=key=>{
+        if(counterCache.has(key))return counterCache.get(key);
+        const weight=p=>p.power*Math.sqrt(Math.max(.2,Math.min(4,p.fit[key])));
+        const top=[];
+        for(const p of [...pool].sort((a,b)=>weight(b)-weight(a))){
+          if(ugCanGo([...top,p]))top.push(p);
+          if(top.length===3)break;
+        }
+        const entry=top.length===3?{ps:top,score:top.reduce((n,p)=>n+weight(p),0)}:null;
+        counterCache.set(key,entry);
+        return entry;
+      };
+      const pickDualStarts=list=>{
+        const out=[];
+        let bestSecond=Infinity;
+        for(const opt of [...list].sort((a,b)=>b.start-a.start||(a.supremeFloors?.[1]??Infinity)-(b.supremeFloors?.[1]??Infinity))){
+          const f2=opt.supremeFloors?.[1]??Infinity;
+          if(f2<bestSecond){
+            out.push(opt);bestSecond=f2;
+            if(out.length>=2)break;
+          }
+        }
+        return out.length?out:list.slice(0,2);
+      };
       const shots=[];
+      const shownSet=new Set(free.map(b=>b.next).filter(Boolean));
       for(const {i,starts} of missing){
-        const keys=tunnelsFor(i);
+        const allKeys=tunnelsFor(i);
+        const keys=allKeys.length<=4?allKeys:[...new Set([
+          ...allKeys.filter(k=>shownSet.has(k)),
+          ...allKeys.map(k=>({k,s:counterTeamFor(k)?.score||0})).sort((a,b)=>b.s-a.s).slice(0,3).map(x=>x.k)
+        ])];
+        const chosenStarts=pickDualStarts(starts);
+        const genTeam=generalTop.length===3?teamFor(i,generalTop):null;
         for(const key of keys){
-          for(const fit of [false,true]){
-            const weight=p=>fit?p.power*Math.sqrt(Math.max(.2,Math.min(4,p.fit[key]))):p.power;
-            const top=[];
-            for(const p of [...pool].sort((a,b)=>weight(b)-weight(a))){
-              if(ugCanGo([...top,p]))top.push(p);
-              if(top.length===3)break;
-            }
-            if(top.length!==3)continue;
-            const team=teamFor(i,top);
-            for(const opt of starts)schedule(i,team,opt.start,[key]);
+          const ctr=counterTeamFor(key);
+          const ctrTeam=ctr?teamFor(i,ctr.ps):null;
+          const teams=new Set([genTeam,ctrTeam].filter(Boolean));
+          for(const team of teams){
+            for(const opt of chosenStarts)schedule(i,team,opt.start,[key]);
           }
         }
       }

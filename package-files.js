@@ -178,7 +178,7 @@ globalThis.PCPFiles=[
   "icons/taste-sweet.png",
   "icons/versus.png",
   "install.js",
-  "ios-export.js",
+  "ios-release.json",
   "local.js",
   "manifest.json",
   "mine-native.js",

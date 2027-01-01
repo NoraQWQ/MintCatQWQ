@@ -46,13 +46,39 @@
       try{if(await chrome.runtime.sendMessage({type:'pcp-open-update'}))return}catch{}
       badge('请刷新游戏页后再检查更新');
     };
-    let checked=0;
+    let checked=0,available='',announced='',checkingNotice=false;
+    const noticeKey='pcp-notified-release';
+    async function notify(){
+      if(!available||available===announced||checkingNotice||panel.hidden||document.hidden)return;
+      checkingNotice=true;
+      try{
+        try{announced=(await chrome.storage.local.get(noticeKey))[noticeKey]||''}catch{}
+        if(!available||available===announced||panel.hidden||document.hidden||!panel.isConnected)return;
+        const standalone=!dialog.open;
+        notice.querySelector('strong').textContent='发现新版 v'+available;
+        notice.hidden=false;
+        if(standalone){
+          dialog.classList.add('upgrade-only');
+          heading.textContent='插件更新';
+          news.hidden=true;
+          ok.textContent='稍后再说';
+          dialog.showModal();
+          go.focus({preventScroll:true});
+        }
+        dialog.scrollTop=0;
+        announced=available;
+        try{await chrome.storage.local.set({[noticeKey]:announced})}catch{}
+      }finally{checkingNotice=false}
+    }
     async function check(){
-      if(chrome.runtime.ios||panel.hidden||document.hidden||navigator.onLine===false||Date.now()-checked<60000)return;
+      if(chrome.runtime.ios||panel.hidden||document.hidden||navigator.onLine===false)return;
+      if(Date.now()-checked<60000){void notify();return}
       checked=Date.now();
       try{
         const r=await chrome.runtime.sendMessage({type:'pcp-check-update'});
-        badge(r?.newer?'发现新版 v'+r.version+'，点击更新':'检查更新',!!r?.newer);
+        available=r?.newer&&/^\d+\.\d+\.\d+$/.test(r.version)?r.version:'';
+        badge(available?'发现新版 v'+available+'，点击更新':'检查更新',!!available);
+        void notify();
       }catch{}
     }
     setInterval(check,30*60*1000);
@@ -80,6 +106,21 @@
     });
     dialog.addEventListener('cancel',remember);
     dialog.addEventListener('keydown',e=>e.stopPropagation());
+    const heading=dialog.querySelector('h2'),ok=dialog.querySelector('.news-ok');
+    const notice=document.createElement('div');
+    notice.id='pcp-new-version';notice.hidden=true;notice.setAttribute('role','status');
+    notice.innerHTML='<strong></strong><p>作者签名已验证。稍后可点右上角的下载箭头更新。</p><button type="button">前往更新</button>';
+    const go=notice.querySelector('button');
+    go.onclick=e=>{
+      if(!e.isTrusted)return;
+      remember();dialog.close();
+      void update.onclick(e);
+    };
+    news.before(notice);
+    dialog.addEventListener('close',()=>{
+      notice.hidden=true;dialog.classList.remove('upgrade-only');
+      heading.textContent='更新公告';news.hidden=false;ok.textContent='我知道了';
+    });
     function open(){
       if(!news.firstChild)globalThis.pcpRenderNews(news,itemImage,version);
       const history=news.querySelector('details');

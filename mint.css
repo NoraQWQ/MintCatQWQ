@@ -504,3 +504,11 @@ img.mc-fruit{width:18px;height:18px;object-fit:contain;image-rendering:pixelated
 #pcp-panel #pcp-mine .mine-search-info strong{width:100%;color:var(--accent);font-size:13px}
 #pcp-panel #mine-progress[hidden]{display:none}
 #pcp-panel #mine-progress[hidden]+#mine-percent{margin-right:auto}
+
+#pcp-panel #pcp-news.upgrade-only{width:min(380px,calc(100vw - 28px))}
+#pcp-news #pcp-new-version[hidden],#pcp-news #pcp-news-history[hidden]{display:none}
+#pcp-panel #pcp-new-version{margin-top:14px;padding:15px;background:var(--inset);border:1px solid var(--line);border-radius:15px}
+#pcp-panel #pcp-new-version strong{display:block;font-size:19px;color:var(--gold)}
+#pcp-panel #pcp-new-version p{font-size:14px;color:var(--muted);margin:6px 0 12px;line-height:1.55}
+#pcp-panel #pcp-new-version button{width:100%;min-height:40px;background:var(--accent);color:#092931;border:0;border-radius:12px;font-size:15px;font-weight:750}
+#pcp-panel #pcp-news.upgrade-only .news-ok{background:transparent;color:var(--muted);box-shadow:none;margin-top:10px;border:1px solid var(--line)}

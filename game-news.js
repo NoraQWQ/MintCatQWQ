@@ -1,5 +1,11 @@
 /* Newest first. Keep previous entries when adding a release. */
 globalThis.PCPGameNews=Object.freeze({
+  '2.7.1':[
+    ['更新方式','电脑端可选择原插件文件夹，备份后覆盖。安卓手机下载 ZIP，iOS 下载 JS 并导入用户脚本管理器；修复手机桌面快捷方式（PWA 独立窗口）下点不开更新页的问题。','rare-candy'],
+    ['独立下载','电脑安装包已移除旧的 iOS 脚本生成组件，修复 Windows 安全中心告警。新版直接下载发布时构建的脚本并校验文件。若系统已拦截旧文件，请保留拦截。','explorer-kit'],
+    ['新版提醒','扩展检测到签名有效的新版时会弹窗提醒。同一版本只提醒一次，也可随时点右上角下载箭头。','heart-mail'],
+    ['地下通道提速','修复「快速规划」在 96%「复核双至尊起点与克制队伍」阶段重复试算大量劣势低层起点导致长时间卡顿的问题，并补充实时复核进度显示。','geode-mega']
+  ],
   '2.7.0':[
     ['自动暂停','「规划今日」和「规划明日」的候选验证默认连续 5 分钟收益未提升就暂停，可改选「不限时」。','explorer-kit'],
     ['继续计算','暂停后可保存当前最优方案，点「继续计算」从原进度接着搜，重新计时 5 分钟。刷新前记得保存方案，搜索进度只保留在当前页面。','geode-mega'],
@@ -92,16 +98,23 @@ globalThis.PCPGameNews=Object.freeze({
 });
 globalThis.pcpRenderNews=function(host,icon,current){
   const news=globalThis.PCPGameNews;
+  const activeVer=current||(typeof chrome!=='undefined'&&chrome.runtime?.getManifest?chrome.runtime.getManifest().version:Object.keys(news)[0]);
+  const makeIcon=typeof icon==='function'?icon:name=>{
+    const img=document.createElement('img');
+    img.src=chrome.runtime.getURL('icons/'+name+'.png');
+    img.alt='';
+    return img;
+  };
   function fill(parent,version){
     for(const [heading,body,name] of news[version]||[]){
       const row=document.createElement('section'),b=document.createElement('strong'),p=document.createElement('p');
       b.textContent=heading;p.textContent=body;
-      row.append(icon(name),b,p);
+      row.append(makeIcon(name),b,p);
       parent.append(row);
     }
   }
-  fill(host,current);
-  const older=Object.keys(news).filter(x=>x!==current);
+  fill(host,activeVer);
+  const older=Object.keys(news).filter(x=>x!==activeVer);
   if(!older.length)return;
   const archive=document.createElement('details'),summary=document.createElement('summary');
   summary.textContent='历史公告';
