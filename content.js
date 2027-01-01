@@ -309,8 +309,10 @@
       const classes=[cls,url?'mc-scene':''].filter(Boolean).join(' ');
       return (classes?' class="'+classes+'"':'')+(url?' style="--scene:url(/'+esc(url)+')"':'');
     }
+    const uiItems = new Set(['berry-oran','berry-pecha','berry-sitrus','berry-leppa']);
     function item(key,label) {
-      return '<span class="mc-item"><img loading="lazy" alt="" src="/assets/items/'+encodeURIComponent(key)+'.png">'+esc(label)+'</span>';
+      const dir = uiItems.has(key) ? 'ui' : 'items';
+      return '<span class="mc-item"><img loading="lazy" alt="" src="/assets/'+dir+'/'+encodeURIComponent(key)+'.png">'+esc(label)+'</span>';
     }
     function gems(m) {
       return (m.gems||[]).map(type=>'<img width="22" height="22" style="vertical-align:middle" alt="" src="'+esc(chrome.runtime.getURL('icons/gem-'+type+'.png'))+'">').join('');
@@ -1141,6 +1143,29 @@
 
   function mintHelp(panel){
     const selector='.day-note,.hub-caption,.pg-note,.pcp-note,.el-note,.of-help,#of-help,.pcp-swap-explain';
+    const helpSummary=/^(说明|捕获率说明|为什么挂出去又退回？)$/;
+    const isHelpDetails=d=>d.matches('details.mint-help,details[data-fold="slot-help"],details.pcp-swap-help')||helpSummary.test(d.firstElementChild?.textContent?.trim()||'');
+    function isInsideHidden(el,pane){
+      for(let n=el;n&&n!==pane;n=n.parentElement){
+        if(n.hidden||n.hasAttribute('hidden'))return true;
+      }
+      return false;
+    }
+    function dedupePane(pane){
+      if(!pane)return;
+      let kept=false;
+      for(const d of pane.querySelectorAll('details')){
+        if(!isHelpDetails(d))continue;
+        if(isInsideHidden(d,pane)){d.removeAttribute('data-mint-dup');continue}
+        if(!kept){d.removeAttribute('data-mint-dup');kept=true}
+        else d.setAttribute('data-mint-dup','1');
+      }
+    }
+    function dedupeAll(host){
+      const pane=host?.closest?.('.pcp-body,#pcp-catch-drawer');
+      if(pane){dedupePane(pane);return}
+      for(const p of panel.querySelectorAll('.pcp-body,#pcp-catch-drawer'))dedupePane(p);
+    }
     function collect(host){
       const groups=new Map();
       for(const el of host.querySelectorAll(selector)){
@@ -1154,13 +1179,22 @@
         fold.className='mint-help';summary.textContent='说明';summary.setAttribute('aria-haspopup','dialog');fold.append(summary);
         el.before(fold);fold.append(el);groups.set(parent,fold);
       }
+      dedupeAll(host);
     }
     panel.pcpFoldNotes=collect;
     collect(panel);
     new MutationObserver(records=>{
       const roots=new Set();
+      const panes=new Set();
       for(const r of records){
+        if(r.type==='attributes'){
+          const p=r.target.closest?.('.pcp-body,#pcp-catch-drawer');
+          if(p)panes.add(p);
+          continue;
+        }
         if(r.target.closest?.('.mint-help'))continue;
+        const p=r.target.closest?.('.pcp-body,#pcp-catch-drawer');
+        if(p)panes.add(p);
         if(r.target.matches?.(selector))roots.add(r.target.parentElement);
         for(const node of r.addedNodes)if(node.nodeType===1&&!node.matches('.mint-help')){
           if(node.matches(selector))roots.add(node.parentElement);
@@ -1168,7 +1202,8 @@
         }
       }
       for(const host of roots)if(host?.isConnected)collect(host);
-    }).observe(panel,{childList:true,subtree:true});
+      for(const p of panes)if(p?.isConnected)dedupePane(p);
+    }).observe(panel,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
   }
   function paintNature(html){
     return html.replace(/([+\-])(?:\d+(?:\.\d+)?%?)?(?:物攻|物防|攻击|防御|特攻|特防|速度|生命|体力|HP)|[+\-]\d+(?:\.\d+)?%/g,

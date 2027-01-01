@@ -258,7 +258,7 @@ function mount(readSave,iconImg){
       const tier=value&&typeof value==='object'&&Number.isInteger(value.tier)?value.tier:i;
       const chip=create('span',label,tier>=0?'hub-g'+tier:'');
       const id=value&&typeof value==='object'?value.id:null,src=i>=0?chrome.runtime.getURL('icons/geode-'+['common','uncommon','rare','legendary','mega'][i]+'.png'):
-        id&&/^[a-z0-9-]+$/.test(id)?'/assets/items/'+id+'.png':'';
+        id&&/^[a-z0-9-]+$/.test(id)?'/assets/'+(['berry-oran','berry-pecha','berry-sitrus','berry-leppa'].includes(id)?'ui':'items')+'/'+id+'.png':'';
       if(src){
         const img=create('img',null,'mint-drop');img.alt='';img.loading='lazy';img.onerror=()=>img.remove();img.src=src;chip.prepend(img);
       }
@@ -846,7 +846,6 @@ function mount(readSave,iconImg){
         order.append(strip,create('div','* 表示矿道待抽取。只执行实际矿道对应的一行，归来后再收回。','day-note'));
         card.append(order);
         const list=create('ol',null,'day-list');
-        let firstUnknown=true;
         for(const [idx,e] of d.events.entries()){
           const line=create('li',null,'day-step'+(e.back?' is-back':'')+(!e.known&&!e.active?' is-est':''));
           const h=create('div',null,'day-head');
@@ -876,8 +875,7 @@ function mount(readSave,iconImg){
           if(!e.back&&e.known)line.append(branchRow(e.branches[0],e.index<data.perDay));
           if(!e.back&&!e.known){
             const choices=create('details',null,'pcp-day-branches'),key=d.day+'|'+e.run+'|'+e.bay;
-            choices.open=branchState.has(key)?branchState.get(key):firstUnknown;
-            firstUnknown=false;
+            choices.open=!!branchState.get(key);
             choices.ontoggle=()=>{if(choices.isConnected)branchState.set(key,choices.open)};
             const best=e.loot.slice(0,5).findLastIndex(n=>n>0);
             const hit=e.branches.filter(b=>b.loot?.[best]).length;

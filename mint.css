@@ -676,3 +676,4 @@ img.mc-fruit{width:18px;height:18px;object-fit:contain;image-rendering:pixelated
 #pcp-panel .mint-help>summary,#pcp-panel #cc-results [data-fold="slot-help"]>summary{list-style:none;cursor:pointer}
 #pcp-panel .mint-help>summary::-webkit-details-marker,#pcp-panel #cc-results [data-fold="slot-help"]>summary::-webkit-details-marker{display:none}
 #pcp-panel .mint-help>summary:after,#pcp-panel #cc-results [data-fold="slot-help"]>summary:after{content:'  ›';color:var(--accent)}
+#pcp-panel details[data-mint-dup="1"]{display:none!important}

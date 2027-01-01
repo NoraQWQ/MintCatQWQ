@@ -259,7 +259,7 @@
       if(!old){
         el.dataset.piece=id;
         const im=document.createElement('img');im.alt='';
-        im.src=item.key.startsWith('gem-')?chrome.runtime.getURL('icons/'+item.key+'.png'):'/assets/items/'+item.key+'.png';
+        im.src=item.key.startsWith('gem-')?chrome.runtime.getURL('icons/'+item.key+'.png'):'/assets/'+(['berry-oran','berry-pecha','berry-sitrus','berry-leppa'].includes(item.key)?'ui':'items')+'/'+item.key+'.png';
         im.onerror=()=>{im.replaceWith(document.createTextNode(item.key==='alakazite'?'M':'◆'))};
         el.title=item.name;el.append(im);
       }

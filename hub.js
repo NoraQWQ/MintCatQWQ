@@ -242,9 +242,24 @@
       const summary=e.target.closest('summary');
       if(e.target!==shortcut&&(!summary||!(/^(说明|捕获率说明|为什么挂出去又退回？)$/.test(summary.textContent.trim())||summary.parentElement.matches('.mint-help'))))return;
       e.preventDefault();e.stopPropagation();
-      const key=e.target.closest('#pcp-catch-drawer')?'catch':(e.target.closest('.pcp-body')||panel.querySelector('.pcp-body:not([hidden])'))?.id?.slice(4);
-      const notes=summary?[...summary.parentElement.children].filter(el=>el!==summary).map(el=>el.textContent.trim()).join('\n'):'';
-      show(key,summary||shortcut,notes);
+      const pane=e.target.closest('#pcp-catch-drawer,.pcp-body')||panel.querySelector('.pcp-body:not([hidden])');
+      const key=pane?.id==='pcp-catch-drawer'?'catch':pane?.id?.slice(4);
+      const seen=new Set(),chunks=[];
+      const hiddenInside=(el)=>{for(let n=el;n&&n!==pane;n=n.parentElement)if(n.hidden||n.hasAttribute('hidden'))return true;return false};
+      if(pane){
+        for(const d of pane.querySelectorAll('details')){
+          const s=d.firstElementChild;
+          if(!s||s.tagName!=='SUMMARY')continue;
+          if(!d.matches('.mint-help,[data-fold="slot-help"],.pcp-swap-help')&&!/^(说明|捕获率说明|为什么挂出去又退回？)$/.test(s.textContent.trim()))continue;
+          if(hiddenInside(d))continue;
+          for(const el of [...d.children]){
+            if(el===s)continue;
+            const txt=el.textContent.trim();
+            if(txt&&!seen.has(txt)){seen.add(txt);chunks.push(txt)}
+          }
+        }
+      }
+      show(key,summary||shortcut,chunks.join('\n'));
     },true);
   }
   function mount(panel,readSave,iconImg){

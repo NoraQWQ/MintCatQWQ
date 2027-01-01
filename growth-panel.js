@@ -145,7 +145,7 @@
       const chip=(label,html,kind='')=>'<button type="button" class="mc-chip '+kind+'" data-mc-label="'+esc(label)+'" aria-label="'+esc(label)+'" title="'+esc(label)+'">'+html+'</button>';
       const monIcon=(id,shiny=false,name=names[id])=>chip((shiny?'异色':'')+name,iconImg(Number(id),'mc-inline',shiny)+(shiny?'<i>★</i>':''),'mc-mon');
       function itemIcon(key,name,asset){
-        const src=asset?local(asset):'/assets/'+(['berry-oran','berry-pecha','berry-sitrus'].includes(key)?'ui':'items')+'/'+encodeURIComponent(key)+'.png';
+        const src=asset?local(asset):'/assets/'+(['berry-oran','berry-pecha','berry-sitrus','berry-leppa'].includes(key)?'ui':'items')+'/'+encodeURIComponent(key)+'.png';
         return chip(name,'<img loading="lazy" width="24" height="24" src="'+esc(src)+'" alt="'+esc(name)+'">','mc-object');
       }
       for(const [id,name] of Object.entries(names))if(id!=='765')icons.set(name,monIcon(id));
