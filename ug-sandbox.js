@@ -940,6 +940,9 @@
             const alt=task(i,t,speed?highest:options[i][0],j.p);
             alt.a.uids=uids;
             fill.push(alt);
+            // A reserve can fail the high starting floor in just one theme.
+            // Supply a legal floor-one fallback for every possible draw.
+            if(speed&&highest.start!==1)fill.push({...alt,a:{...alt.a,start:1}});
           }
         }
       }
@@ -953,7 +956,7 @@
         const opts=deep.filter(o=>o.supremeFloors.includes(floor)).sort((a,b)=>b.supreme-a.supreme||b.start-a.start);
         starts.add(opts[0]);
         if(floor>=370){
-          for(const o of opts)if(o.start===50||o.start===100||o.start===150)starts.add(o);
+          for(const o of opts)if(o.start===50||o.start===75||o.start===100||o.start===150)starts.add(o);
         }
       }
       for(const t of possible)for(const o of starts){
@@ -1052,6 +1055,72 @@
       }
       if(keepFallback.length)await play(keepFallback,'fill');
     }
+    // Probe the intermediate starts separately. A deeper launch can miss an
+    // earlier drop and the strongest three may be needed on the next run.
+    const protectedIds=new Set(keepList.flatMap(k=>k.uids));
+    const fixed=new Set(keepList.map(k=>k.i));
+    const pilot=[],targetsByTrip=[];
+    for(let i=0;i<n;i++){
+      if(fixed.has(i))continue;
+      const starts=trips[i].filter(o=>o.supremeFloors?.some(f=>f>=370));
+      const focus=starts.filter(o=>o.start===75||o.start===100||o.start===50);
+      if(!starts.length){
+        // Keep diverse choices for the opening bay, without spending a core
+        // attacker just to increase depth on a trip with no Supreme.
+        if(i===0)for(const t of shown){
+          const opts=[options[i][0],trips[i].at(-1)];
+          for(const p of list(t).slice(0,6))for(const o of opts)pilot.push(task(i,t,o,p));
+        }
+        continue;
+      }
+      for(const t of themes){
+        const group=list(t).filter(p=>!p.team.ids.some(k=>protectedIds.has(party[k].uid)));
+        if(!group.length)continue;
+        const local=group.filter(p=>p.team.ids.every(k=>!party[k].lent));
+        const pool=[...new Set([...group.slice(0,8),...local,...group])];
+        const probes=focus.length?focus:[starts[0]];
+        for(const o of probes){
+          for(const p of new Set([...pool.slice(0,4),...local.slice(0,4)]))pilot.push(task(i,t,o,p));
+          targetsByTrip.push({i,t,o,pool,goal:Math.max(...o.supremeFloors)});
+        }
+      }
+    }
+    const probeStart=rows.length;
+    await play(pilot,'fill');
+    const expand=[];
+    for(const x of targetsByTrip){
+      let peak=0;
+      for(const p of x.pool.slice(0,14)){
+        const r=actual.get(key(task(x.i,x.t,x.o,p).a));
+        if(r)peak=Math.max(peak,r.depth);
+      }
+      const gap=x.goal-peak;
+      if(gap>(input.verify?28:17))continue;
+      const depth=gap<=10?(input.verify?60:44):(input.verify?28:12);
+      for(const p of x.pool.slice(0,depth))expand.push(task(x.i,x.t,x.o,p));
+    }
+    await play(expand,'fill');
+    // Avoid passing hundreds of losing probes into the exact solver.
+    for(let k=rows.length-1;k>=probeStart;k--){
+      const {a,r}=rows[k];
+      if(!r.loot[4]&&!(a.seed===base&&shown.includes(a.themeKey)))rows.splice(k,1);
+    }
+    // Complete a few mutually disjoint alternatives for the probability
+    // solver. The comparison view keeps even single-theme hits.
+    const coverage=[];
+    for(let i=0;i<n;i++){
+      if(fixed.has(i))continue;
+      const hits=table[i].filter(j=>j.r?.supremeFloors?.some(f=>f>=370)&&!j.a.uids.some(u=>protectedIds.has(u))&&j.a.uids.every((u,k)=>u===party[j.team.ids[k]].uid))
+        .sort((x,y)=>y.r.loot[4]-x.r.loot[4]||y.r.loot[3]-x.r.loot[3]||x.r.duration-y.r.duration);
+      const seen=new Set();
+      for(const j of hits){
+        if(seen.has(j.t))continue;
+        seen.add(j.t);
+        for(const t of themes)coverage.push(task(i,t,j.a,j.p));
+        if(seen.size>=3)break;
+      }
+    }
+    await play(coverage,'fill');
     // A genuinely successful deep trio needs a complete distribution
     // before it can compete on an unknown draw. Only expand actual hits.
     const cover=[];

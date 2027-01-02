@@ -781,7 +781,7 @@ function mount(readSave,iconImg){
       finally{if(owner===trainer)writing=false}
     }
     const chance=p=>p<.0001?'<0.01%':(100*p).toFixed(2).replace(/\.?0+$/,'')+'%';
-    function rollPanel(r,plan,stale,selected,tomorrow){
+    function rollPanel(r,plan,stale,selected,tomorrow,hasJoint){
       const box=create('details',null,'day-totals mine-roll');
       box.dataset.key='roll';
       const head=create('summary'),balance=create('span',null,'mine-shards');
@@ -809,7 +809,7 @@ function mount(readSave,iconImg){
         bBox.append(topLine,bar,create('div',b.detail,'day-meta'));
         box.append(bBox);
       }else if(r.enabled){
-        box.append(create('div',(r.rrToday?'今日已刷 '+r.rrToday+' 次（花 '+count(r.spentToday)+' 碎片）。':'')+'点「规划今日」后按当日自然直掉碎片（不含晶洞）评估高层至尊刷新建议。','day-meta mine-roll-tip'));
+        if(!hasJoint)box.append(create('div',(r.rrToday?'今日已刷 '+r.rrToday+' 次（花 '+count(r.spentToday)+' 碎片）。':'')+'点「规划今日」后按当日自然直掉碎片（不含晶洞）评估高层至尊刷新建议。','day-meta mine-roll-tip'));
       }
       if(plan&&!stale&&!selected){
         const adv=create('div',null,'mine-roll-advice');
@@ -897,6 +897,426 @@ function mount(readSave,iconImg){
       box.append(probWrap);
       return box;
     }
+    // Conditional plans use only replayed triples. Never mutate the actual
+    // schedule, its expected value, or the solver's proof when browsing.
+    const jointCmp=(a,b)=>{
+      for(let i=0;i<a.length;i++)if(Math.abs(a[i]-b[i])>1e-8)return b[i]-a[i];
+      return 0;
+    };
+    function jointModel(j){
+      const names=new Map(j.themes.map(x=>[x.key,x.label]));
+      const busy=new Map(j.bays.filter(x=>x.active).map(x=>[x.active,x.until]));
+      const shown=new Set(j.bays.filter(x=>!x.active).map(x=>x.next));
+      const groups=j.groups.map((g,i)=>{
+        const choices=g.choices.map((r,id)=>{
+          const team=r.team.map(k=>j.people[k]),uids=team.map(m=>m.uid),l=r.loot;
+          const points=[4,3,9,2,1,0].reduce((s,k,q)=>s+l[k]*(j.weights?.[q]||0),0);
+          const score=[l[4],r.floors.filter(f=>f>=370).length,
+            i===0&&shown.has(r.key)?1:0,-Number(busy.has(r.key)),
+            l[3]-(j.mu?r.ms/j.mu:0),l[9],r.shards,l[2],l[1],l[0],r.other,-r.ms];
+          if(j.mode==='points')score.unshift(points);
+          const mask=r.team.reduce((m,k)=>m|(1n<<BigInt(k)),0n);
+          return {...r,id,i,team,uids,mask,points,score,theme:names.get(r.key),seed:g.seed,index:g.index};
+        });
+        return {...g,choices,sorted:choices.slice().sort((a,b)=>jointCmp(a.score,b.score))};
+      });
+      return {j,groups,shown,busy,names};
+    }
+    const matchLock=(r,lk)=>r&&lk&&lk.key===r.key&&lk.start===r.start&&r.uids.every((u,i)=>u===lk.uids[i]);
+    function itinerary(m,picks){
+      const slots=m.j.bays.map(x=>x.until),used=new Map(m.busy),times=[];
+      let now=0;
+      for(const r of picks){
+        if(!r)continue;
+        now=Math.max(now,Math.min(...slots),used.get(r.key)||0);
+        const i=slots.indexOf(Math.min(...slots));
+        slots[i]=now+r.ms;used.set(r.key,slots[i]);times.push(now);
+      }
+      return {times,late:m.j.at+now>=m.j.deadline};
+    }
+    // Place scarce assignments first. Bound the beam and reserve locked
+    // individuals before choosing a single unlocked crew.
+    function jointBest(m,pins,force=null){
+      const fixed=[],free=[];
+      let reserved=0n;
+      for(const g of m.groups){
+        const lock=pins.get(g.seed);
+        const r=lock?g.choices.find(x=>matchLock(x,lock)):null;
+        if(lock&&!r)return null;
+        if(!r){free.push(g);continue}
+        if((reserved&r.mask)!==0n)return null;
+        reserved|=r.mask;fixed[r.i]=r;
+      }
+      const options=free.map(g=>{
+        const list=g.sorted.filter(r=>!(r.mask&reserved)&&(g.seed!==force?.seed||r.key===force.key&&r.loot[4]>=force.min));
+        const top=list[0]?.loot[4]||0;
+        return {g,list,top,hits:list.filter(x=>x.loot[4]===top).length};
+      }).sort((a,b)=>b.top-a.top||a.hits-b.hits);
+      let beam=[{used:reserved,path:fixed,score:[]}];
+      for(const {list} of options){
+        const grown=[];
+        for(const b of beam){
+          let accepted=0;const rosters=new Set();
+          for(const r of list){
+            if(r.mask&b.used||rosters.has(r.mask))continue;
+            const path=b.path.slice();path[r.i]=r;
+            if(itinerary(m,path).late)continue;
+            rosters.add(r.mask);
+            const score=r.score.map((v,k)=>v+(b.score[k]||0));
+            grown.push({path,used:b.used|r.mask,score});
+            if(++accepted===18)break;
+          }
+        }
+        grown.sort((a,b)=>jointCmp(a.score,b.score));
+        const unique=new Set();beam=[];
+        for(const b of grown){
+          if(unique.has(b.used))continue;
+          unique.add(b.used);beam.push(b);
+          if(beam.length>=56)break;
+        }
+        if(!beam.length)return null;
+      }
+      return beam.find(b=>!itinerary(m,b.path).late)?.path||null;
+    }
+    // Try whole itineraries for alternative high-floor themes, never a
+    // single crew on its own. One result per theme, respecting manual pins.
+    function jointVariants(m,pins,plan){
+      const variants=[];
+      if(!plan)return variants;
+      for(const r of plan){
+        if(pins.has(r.seed)||!r.floors.some(f=>f>=370))continue;
+        const keys=[...new Set(m.groups[r.i].sorted.filter(x=>x.loot[4]>=r.loot[4]&&x.floors.some(f=>f>=370)).map(x=>x.key))];
+        if(keys.length<2)continue;
+        for(const key of [r.key,...keys.filter(k=>k!==r.key)]){
+          const path=key===r.key?plan:jointBest(m,pins,{seed:r.seed,key,min:r.loot[4]});
+          if(!path)continue;
+          variants.push({path,key,i:r.i,trip:r.index,total:path.reduce((s,x)=>s+x.loot[4],0)});
+          if(variants.length===3)break;
+        }
+        if(variants.length>1)break;
+        variants.length=0;
+      }
+      return variants;
+    }
+    const clashes=(picks,r)=>picks.filter(x=>x&&x.i!==r.i&&(x.mask&r.mask)!==0n);
+    const newLock=(r,d)=>({uids:r.uids,i:r.i,index:r.index,start:r.start,seed:r.seed,key:r.key,theme:r.theme,floor:Math.max(0,...r.floors),team:r.team,day:d.day});
+    let jointView=null;
+    function jointState(d,selected){
+      const key=[trainer,d.day,d.joint.id,selected?.id||'live'].join(':');
+      if(jointView?.key===key)return jointView;
+      const m=jointModel(d.joint),pins=selected?new Map():locks;
+      const saved=d.selection;
+      const initial=jointBest(m,pins);
+      const picks=m.groups.map((g,i)=>g.choices[saved?.choices?.[i]]||initial?.[i]||g.sorted.find(r=>matchLock(r,pins.get(g.seed)))||g.sorted.find(r=>r.primary&&r.key===g.shown)||g.sorted[0]);
+      jointView={key,m,picks,rolls:saved?.rolls,open:-1,mc:null};
+      return jointView;
+    }
+    function jointSave(d){
+      if(!d?.joint)return d;
+      const v=jointState(d,null);
+      return {...d,selection:{choices:v.picks.map(x=>x?.id),rolls:v.rolls}};
+    }
+    // Sample the game's without-replacement cycle. An unfilled gap is
+    // conditional on that prefix, never silently treated as four idle bays.
+    function drawWindows(m,picks,pins,rolls,rr,unit){
+      const {j,groups}=m;
+      const bit=k=>k?1<<j.themes.findIndex(t=>t.key===k):0;
+      const index=picks.findIndex(r=>r?.floors.some(f=>f>=250));
+      if(index<0)return {note:'没有高层至尊目标，建议保留碎片。'};
+      const prefix=picks.slice(0,index);
+      const targets=[];
+      let candidates=0n;
+      for(let i=index;i<Math.min(index+2,picks.length);i++){
+        const r=picks[i];
+        if(!r?.floors.some(f=>f>=250))break;
+        const opts=groups[i].sorted.filter(x=>x.floors.length>=r.floors.length&&r.floors.every(f=>x.floors.includes(f))&&
+          (!pins.has(r.seed)||matchLock(x,pins.get(r.seed)))&&!(x.mask&candidates)&&!clashes(picks,x).length);
+        const routes=new Map();
+        for(const x of [r,...opts])if(!routes.has(x.key))routes.set(x.key,x);
+        targets.push([...routes.values()]);
+        for(const x of routes.values())candidates|=x.mask;
+      }
+      const title=targets.map(opts=>'第 '+opts[0].index+' 趟 '+opts.map(r=>r.theme).join(' / ')).join(' → ');
+      const all=(1<<j.themes.length)-1;
+      let state=1013+j.base;
+      const pick=(a,b=0,c=0,d=0,e=0)=>{
+        let mask=all;
+        for(const ban of [a,b,c,d,e]){
+          if(!(mask&~ban))break;
+          mask&=~ban;
+        }
+        let n=0;
+        for(let x=mask;x;x&=x-1)n++;
+        state=(Math.imul(1664525,state)+1013904223)>>>0;
+        let k=Math.floor(state/4294967296*n);
+        while(k-->0)mask&=mask-1;
+        return mask&-mask;
+      };
+      const base=j.bays.map(b=>({now:bit(b.active),next:bit(b.next),seen:b.seen.reduce((s,t)=>s|bit(t),0),end:b.until}));
+      if(!j.enabled||!base.every(b=>b.next))return {title,note:'矿道未显示完整，请打开游戏地下通道后再规划。'};
+      const send=(bays,b,r,at)=>{
+        let busy=0,queue=0;
+        for(const slot of bays)if(slot!==b){busy|=slot.now||slot.next;queue|=slot.next}
+        b.now=b.next;b.seen=0;b.end=at+r.ms;b.next=pick(b.now,busy,queue);
+      };
+      function collect(bays,t){
+        for(const b of bays)if(b.now&&b.end<=t)b.now=0;
+        let busy=0,queue=0;
+        for(const b of bays){busy|=b.now;if(b.now)queue|=b.next}
+        for(const b of bays)if(!b.now){
+          if(busy&b.next)b.next=pick(busy,queue|bays.reduce((m,s)=>s===b?m:m|s.next,0));
+          busy|=b.next;
+        }
+      }
+      function refresh(bays){
+        let busy=0,queue=0,old=0;
+        for(const b of bays)if(b.now){busy|=b.now;queue|=b.next}else old|=b.next;
+        for(const b of bays)if(!b.now){
+          const k=pick(b.next,busy,old,b.seen,queue);
+          b.seen=b.seen&k?b.next:b.seen|b.next;
+          b.next=k;busy|=k;
+        }
+      }
+      const start=()=>base.map(b=>({...b}));
+      const prep=bays=>{
+        collect(bays,0);
+        for(const r of prefix){
+          const b=bays.find(x=>!x.now&&x.next===bit(r.key));
+          if(!b)return false;
+          send(bays,b,r,0);
+        }
+        return true;
+      };
+      const fixture=start();
+      if(!prep(fixture))return {title,note:'先完成前面的趟次。下次刷新会重抽全部空栏，届时再按实际栏位估算。'};
+      const waits=[...new Set([0,...fixture.map(b=>b.end)])].sort((a,b)=>a-b);
+      const windows=[];
+      const sample=1200;
+      for(const delay of waits){
+        const idle=fixture.filter(b=>!b.now||b.end<=delay).length;
+        if(idle<targets.length||j.at+delay>=j.deadline)continue;
+        const time=itinerary(m,picks).times;
+        if(j.mode==='speed'&&time.at(-1)+delay+j.at>=j.deadline)continue;
+        let hits=0,spent=0;
+        for(let trial=0;trial<sample;trial++){
+          const bays=start();prep(bays);collect(bays,delay);
+          let cost=0,q=0;
+          for(;;){
+            if(q===targets.length){hits++;break}
+            const next=targets[q].find(x=>bays.some(b=>!b.now&&b.next===bit(x.key)));
+            if(next){
+              const bay=bays.find(b=>!b.now&&b.next===bit(next.key));
+              send(bays,bay,next,delay);q++;continue;
+            }
+            if(cost>=rolls)break;
+            refresh(bays);spent+=(rr+(++cost))*unit;
+          }
+        }
+        windows.push({delay,idle,p:hits/sample,price:Math.round(spent/sample)});
+      }
+      if(!windows.length)return {title,note:'截止前空栏不足，建议先按现有矿道派遣。'};
+      const best=windows.reduce((a,b)=>b.p>a.p+.025?b:a);
+      return {title,windows,best};
+    }
+    function jointPanel(d,selected,stale,running,save){
+      const v=jointState(d,selected),{m}=v,{j,groups}=m;
+      const root=create('section',null,'mc-joint');
+      const pins=selected?new Map():locks;
+      const initiallyDisabled=save.disabled;
+      const presets=jointVariants(m,pins,jointBest(m,pins));
+      const disabled=running||!!selected||stale;
+      const label=t=>create('span',t,'jc-sub');
+      const btn=(t,action,off=false,cls='')=>{
+        const el=create('button',t,'jc-btn '+cls);el.type='button';el.disabled=off;el.onclick=action;return el;
+      };
+      const clock=ms=>new Date(ms).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
+      const resource=(grade,n)=>{
+        const el=create('span',null,'jc-amount'),ic=grade<0?create('img'):geodeIcon(grade);
+        if(grade<0){ic.src='/assets/items/event-shard.png';ic.alt='直掉碎片';ic.title='直掉碎片'}
+        el.append(ic,create('b',count(n)));return el;
+      };
+      const team=(r,small=false)=>{
+        const line=create('div',null,small?'jc-team jc-small':'jc-team');
+        const conflicts=clashes(v.picks,r);
+        for(const [k,mon] of r.team.entries()){
+          const bad=conflicts.some(x=>x.uids.includes(r.uids[k]));
+          const cell=create('div',null,'jc-member'+(bad?' jc-bad':''));
+          const icons=teamIcons([mon],{compact:true});
+          cell.append(icons,create('span',mon.name));
+          if(bad)cell.title='与第 '+conflicts.filter(x=>x.uids.includes(r.uids[k])).map(x=>x.index).join('、')+' 趟冲突';
+          line.append(cell);
+        }
+        return line;
+      };
+      function redraw(){
+        const {picks}=v;
+        const bad=picks.filter(r=>r&&clashes(picks,r).length);
+        const broken=picks.some(x=>!x)||picks.length!==groups.length;
+        const late=itinerary(m,picks).late;
+        const valid=!bad.length&&!broken&&!late;
+        const totals=fn=>picks.reduce((s,r)=>s+(r?fn(r):0),0);
+        const target=picks.filter(r=>r?.floors.length);
+        const head=create('div',null,'jc-head'),intro=create('div');
+        const best=target.slice().sort((a,b)=>b.floors.length-a.floors.length||b.depth-a.depth)[0];
+        intro.append(label((j.mode==='speed'?'速通':j.mode==='points'?'积分':'定价')+' · 多趟配队 · '+(selected?'已保存':stale?'上次试算':'条件方案')),
+          create('strong',bad.length?'先解决队员冲突':broken?'部分趟次暂无组合':late?'预计超过出发截止时间':best?'优先保留第 '+best.index+' 趟 '+best.theme:'已按可用队员组合'),
+          label('按抽中所选主题汇总 · 不计入下方未刷新排程'));
+        head.append(intro);
+        if(valid){
+          const nums=create('div',null,'jc-nums');
+          for(const [grade,name,n] of [[4,'至尊',totals(r=>r.loot[4])],[3,'传说',totals(r=>r.loot[3])],[-1,'直掉',totals(r=>r.shards)]]){const el=create('div');el.append(resource(grade,n),label(name));nums.append(el)}
+          head.append(nums);
+        }
+        const bar=create('div',null,'jc-bar'),tools=create('div',null,'jc-tools');
+        const repair=()=>{
+          const win=jointBest(m,pins);
+          if(!win){v.msg='当前锁定或时间限制下未找到完整组合。请调整锁队或重新规划。'}
+          else{v.picks=win;v.msg='';v.open=-1}
+          redraw();
+        };
+        const batch=btn('锁定目标队',()=>{
+          for(const r of target)if(!pins.has(r.seed))pins.set(r.seed,newLock(r,d));
+          lockNotice='';v.open=-1;render(lastData,true,true);
+        },disabled||!valid||!target.length||target.every(r=>pins.has(r.seed)));
+        tools.append(btn('推荐组合',repair,false,'jc-recommend'),batch);
+        const start=groups[0].index,end=groups.at(-1).index;
+        bar.append(create('b',start===end?'第 '+start+' 趟':'第 '+start+'–'+end+' 趟联排'),tools);
+        const grid=create('div',null,'jc-grid');
+        const statusBox=create('div',null,'jc-status'+(!valid||v.msg?' jc-warn':''));
+        const lockMismatch=picks.some(r=>r&&pins.has(r.seed)&&!matchLock(r,pins.get(r.seed)));
+        if(lockMismatch)batch.disabled=true;
+        save.disabled=initiallyDisabled||lockMismatch||!valid;
+        const row=create('div',null,'jc-tools jc-presets');
+        if(presets.length){
+          row.append(label('第 '+presets[0].trip+' 趟'));
+          for(const {path,key,i,total} of presets){
+            const opt=btn(m.names.get(key)+'优先 · '+total+' 至尊',()=>{
+              v.picks=path.slice();v.open=-1;v.msg='';redraw();
+            },false,'jc-preset');
+            opt.setAttribute('aria-pressed',String(path.every((x,k)=>x===picks[k])));
+            opt.title='按此主题重选整组队伍，保留已锁项。第 '+path[i].index+' 趟可达 '+path[i].depth+' 层';
+            row.append(opt);
+          }
+        }
+        if(v.msg)statusBox.append(create('span',v.msg));
+        else if(bad.length||lockMismatch){
+          const names=[...new Set(bad.flatMap(r=>r.team.filter((_,k)=>clashes(picks,r).some(x=>x.uids.includes(r.uids[k]))).map(x=>x.name)))];
+          statusBox.append(create('span',bad.length?'重复占用 · '+names.join('、'):'部分选项与已锁队伍不同'),btn('解决冲突',repair,false,'jc-resolve'));
+        }else if(late||broken)statusBox.append(create('span','请缩短用时或换队后再比较。'));
+        else statusBox.append(create('span','✓ 队员无重复 · '+(j.mode==='points'?count(totals(r=>r.points))+' 分 · ':'')+'糖果 '+count(totals(r=>daySweets(r)))+' · 其他物品 '+count(totals(r=>r.other))+' 件'));
+        root.replaceChildren(head,bar,...(presets.length?[row]:[]),statusBox,grid);
+        for(const [i,g] of groups.entries()){
+          const r=picks[i];if(!r)continue;
+          const box=create('article',null,'jc-trip');box.dataset.trip=g.index;
+          const first=create('div',null,'jc-line'),theme=create('div',null,'jc-line jc-theme');
+          const busy=m.busy.has(r.key),now=m.shown.has(r.key)&&!picks.slice(0,i).some(x=>x?.key===r.key);
+          const frozen=pins.get(g.seed),locked=matchLock(r,frozen);
+          first.append(create('b','第 '+g.index+' 趟'),label(locked?'已锁定':busy?'占用至 '+clock(j.at+m.busy.get(r.key)):now?'空栏已显示':'需确认主题'));
+          theme.append(create('strong',r.theme),label(r.start+' → '+r.depth+' 层'));
+          const hit=create('div',null,'jc-hit');
+          if(r.floors.length)hit.append(geodeIcon(4),create('span',r.floors.join(' / ')+' 层'));
+          else hit.append(label('无需为普通奖励刷新'));
+          const loot=create('div',null,'jc-loot');
+          loot.append(resource(3,r.loot[3]),resource(-1,r.shards),label('约 '+Math.round(r.ms/60000)+' 分'));
+          const same=g.choices.filter(x=>x.key===r.key),fits=same.filter(x=>!clashes(picks,x).length);
+          const actions=create('div',null,'jc-actions');
+          const change=btn((v.open===i?'收起':'换队或主题')+' · '+fits.length+'/'+same.length,()=>{v.open=v.open===i?-1:i;redraw()},false,'jc-swap');
+          change.title='当前主题与其他趟兼容的队伍数 / 当前主题候选数';change.setAttribute('aria-expanded',String(v.open===i));
+          actions.append(change);
+          if(!selected){
+            const lock=btn(locked?'解锁':'锁定此队',()=>{v.msg='';toggleLock(newLock(r,d))},disabled,'mine-lock-btn');
+            lock.setAttribute('aria-pressed',String(!!locked));actions.append(lock);
+          }
+          box.append(first,theme,hit,team(r),loot,label('糖果 '+daySweets(r)+'（神奇 '+r.loot[9]+'） · 其他物品 '+r.other),actions);
+          grid.append(box);
+          if(v.open!==i)continue;
+          const picker=create('section',null,'jc-picker'),top=create('div',null,'jc-line');
+          top.append(create('strong','第 '+r.index+' 趟 · '+g.choices.length+' 个候选'),btn('关闭',()=>{v.open=-1;redraw()}));
+          picker.append(top,label(frozen?'本趟已锁，先解锁再换队。':'可选择冲突队查看影响，解决后再锁定。'));
+          const allKeys=new Set([r.key,...g.sorted.map(x=>x.key)]);
+          for(const k of allKeys){
+            const items=g.sorted.filter(x=>x.key===k).sort((a,b)=>Number(!!clashes(picks,a).length)-Number(!!clashes(picks,b).length));
+            const set=create('details',null,'jc-set'),ok=items.filter(x=>!clashes(picks,x).length).length;
+            set.append(create('summary',m.names.get(k)+'　'+ok+' / '+items.length+' 兼容　最多 '+Math.max(...items.map(x=>x.loot[4]))+' 至尊'));
+            const populate=()=>{
+              if(set.childElementCount>1)return;
+              for(const choice of items){
+                const conflict=clashes(picks,choice);
+                const choose=btn(null,()=>{
+                  v.picks[i]=choice;v.open=-1;v.msg='';redraw();
+                  root.querySelector('[data-trip="'+g.index+'"] .jc-swap')?.focus({preventScroll:true});
+                },!!frozen,'jc-option');
+                choose.dataset.theme=choice.key;choose.dataset.depth=choice.depth;
+                choose.setAttribute('aria-pressed',String(choice===r));
+                choose.append(team(choice,true),label(choice.start+' → '+choice.depth+' 层 · 至尊 '+choice.loot[4]+(choice.floors.length?'（'+choice.floors.join('/')+'）':'')+' · 传说 '+choice.loot[3]+' · 直掉 '+choice.shards+' · 糖果 '+daySweets(choice)+' · 其他物品 '+choice.other+' · '+Math.round(choice.ms/60000)+' 分'));
+                if(conflict.length)choose.append(create('span','与第 '+conflict.map(x=>x.index).join('、')+' 趟重复','jc-conflict'));
+                set.append(choose);
+              }
+            };
+            set.ontoggle=()=>{if(set.open)populate()};
+            if(k===r.key){set.open=true;populate()}
+            picker.append(set);
+          }
+          grid.append(picker);
+        }
+        if(!valid||lockMismatch||!d.refreshPlan?.budget)return;
+        const b={...d.refreshPlan.budget};
+        const known=b.activeShards+totals(r=>r.shards);
+        const active=j.bays.filter(x=>x.active).length;
+        b.dailyDirect=Math.round(known*(1+Math.max(0,start-1-active)/(picks.length+active)));
+        const covered=Math.floor((Math.sqrt(1+8*b.dailyDirect/b.unitCost)-1)/2);
+        b.surgeMaxRolls=covered+2;
+        b.remainSelfRolls=Math.max(0,covered-b.rrToday);
+        const budget=create('div',null,'jc-budget'),side=create('div'),right=create('div'),sl=create('div',null,'jc-slider');
+        const rr=b.rrToday,unit=b.unitCost,stock=b.balance;
+        let max=Math.max(0,b.surgeMaxRolls-rr);
+        const cost=n=>unit*n*(2*rr+n+1)/2;
+        while(max&&cost(max)>stock)max--;
+        const field=create('input');field.type='range';field.min=0;field.max=max;field.step=1;
+        field.value=v.rolls=Math.min(max,v.rolls??b.remainSelfRolls);
+        field.setAttribute('aria-label','最多再刷次数');
+        const out=create('div',null,'jc-line'),title=create('div',null,'jc-line');
+        title.append(create('strong','今日碎片预算'),resource(-1,stock));
+        if(d.projected)title.firstChild.textContent='明日碎片预算';
+        const meter=create('div',null,'jc-track'),spent=create('i'),extra=create('b');
+        meter.append(spent,extra);
+        const info=create('div',null,'jc-sub');
+        const minus=btn('−',()=>{field.stepDown();update()}),plus=btn('+',()=>{field.stepUp();update()});
+        sl.append(minus,field,plus);
+        side.append(title,out,sl,label('已刷 '+rr+' 次 · 已花 '+count(b.spentToday)+' · 直掉估算 '+count(b.dailyDirect)),meter,info);
+        budget.append(side,right);root.append(budget);
+        let pending;
+        function update(){
+          const n=v.rolls=+field.value,total=cost(n)+b.spentToday,balance=b.dailyDirect-total;
+          minus.disabled=n<=0;plus.disabled=n>=max;
+          out.replaceChildren(create('b','最多再刷 '+n+' 次'),label('下次 '+unit*(rr+1)));
+          const scale=Math.max(1,total,b.dailyDirect)/100;
+          spent.style.width=b.spentToday/scale+'%';extra.style.width=cost(n)/scale+'%';
+          extra.classList.toggle('jc-over',balance<0);
+          info.textContent='最多再花 '+count(cost(n))+' · 累计 '+count(total)+' · '+(balance<0?'超直掉 ':'余 ')+count(Math.abs(balance))+' 碎片（不含晶洞）';
+          clearTimeout(pending);
+          right.replaceChildren(create('strong','刷新时机'),label('正在估算可用空栏…'));
+          pending=setTimeout(()=>{
+            if(!right.isConnected)return;
+            const sig=[...picks.map(r=>r.id),...[...pins.entries()].map(([k,lk])=>k+':'+lk.key+':'+lk.start),n].join('/');
+            if(v.mc?.sig!==sig)v.mc={sig,result:drawWindows(m,picks,pins,n,rr,unit)};
+            const {title,windows,best,note}=v.mc.result;
+            right.replaceChildren(create('strong','等几个空栏再刷合适？'));
+            if(title)right.append(label(title));
+            if(note){right.append(label(note));return}
+            for(const w of windows){
+              const row=create('div',null,'jc-window'),track=create('div',null,'jc-track'),val=create('b');
+              val.style.width=100*w.p+'%';track.append(val);if(w===best)row.classList.add('jc-best');
+              row.append(label(w.idle+' 栏 · '+(w.delay?clock(j.at+w.delay):'出发后')),track,create('b',(100*w.p).toFixed(1)+'%'));right.append(row);
+            }
+            right.append(label(best.p===1&&best.price===0?'可直接用现有主题，无需刷新。':(best.p?'预计平均再花 '+count(best.price)+' 碎片':'本轮未命中')+' · 仅估算凑齐上方主题的机会。刷新会换掉所有空栏，已达标就停。'));
+          },85);
+        }
+        field.oninput=update;update();
+      }
+      const daySweets=r=>r.loot.slice(5,10).reduce((s,n)=>s+n,0);
+      redraw();return root;
+    }
     function dailyPanel(data){
       const calculating=data.progress!=null, running=calculating||data.paused;
       const selected=plans.find(x=>x.id===viewId),d=selected?.plan||data.daily;
@@ -912,7 +1332,7 @@ function mount(readSave,iconImg){
       save.id='mine-save';save.type='button';
       save.disabled=calculating||!!selected||!d?.n||plans.length>=5;
       save.title=plans.length>=5?'已保存五个方案，请先删除一个':'保存当前排程到本机';
-      save.onclick=()=>void changePlan(d);
+      save.onclick=()=>void changePlan(jointSave(d));
       tools.append(label,save);
       const shelf=create('div',null,'mine-saved');
       for(const [i,x] of plans.entries()){
@@ -941,6 +1361,7 @@ function mount(readSave,iconImg){
       tools.append(actions);card.append(tools);filters(card,running,box);verificationControls(card,running,calculating);
       // Prune locks belonging to another day
       const targetDay=tomorrow?d.day:data.day;
+      if(!selected)for(const [seed,lk] of locks)if(!tomorrow&&lk.index<=data.perDay-data.left)locks.delete(seed);
       for(const [seed,lk] of [...locks])if(lk.day&&lk.day!==targetDay)locks.delete(seed);
       if(only&&!selected&&(locks.size||lockNotice)){
         const lBar=create('div',null,'mine-locks-bar');
@@ -967,7 +1388,7 @@ function mount(readSave,iconImg){
         for(const lk of [...locks.values()].sort((a,b)=>a.index-b.index)){
           const item=create('div',null,'mine-lock-item');
           const meta=create('div',null,'mine-lock-meta');
-          meta.append(create('b','第 '+lk.index+' 趟 · F'+lk.floor),create('span',lk.theme+' · '+lk.start+'层起','day-meta'));
+          meta.append(create('b','第 '+lk.index+' 趟'+(lk.floor?' · F'+lk.floor:'')),create('span',lk.theme+' · '+lk.start+'层起','day-meta'));
           const rm=create('button','×','mine-lock-rm');
           rm.type='button';rm.disabled=running;rm.setAttribute('aria-label','取消第 '+lk.index+' 趟锁定');
           rm.onclick=()=>{locks.delete(lk.seed);lockNotice='';render(lastData,true,true)};
@@ -977,7 +1398,9 @@ function mount(readSave,iconImg){
         if(locks.size)lBar.append(lItems);
         card.append(lBar);
       }
-      if(data.refresh)card.append(rollPanel(data.refresh,d?.refreshPlan,stale,!!selected,!!tomorrow));
+      const hasJoint=only&&d?.joint?.groups?.length&&d.joint.groups.every(g=>g.choices.length);
+      if(hasJoint)card.append(jointPanel(d,selected,stale,running,save));
+      if(data.refresh)card.append(rollPanel(data.refresh,hasJoint?null:d?.refreshPlan,stale,!!selected,!!tomorrow,hasJoint));
       const note=(s,cls='day-note')=>card.append(create('div',s,cls));
       if(d?.engine){
         const {level,mode,played,hits,teams,weights:w}=d.engine;
@@ -1022,11 +1445,11 @@ function mount(readSave,iconImg){
         if(lastGem>0&&sends.slice(0,lastGem).some(e=>!sumLoot(e.loot,0)))note('中途有预计无晶洞的趟次。跳过会改变后续掉落顺序，请重新规划。','day-warn');
       }
       if(d.n&&d.skipped?.length)note('本次留空　'+d.skipped.join('、')+'。无需派遣这几栏。');
-      if(d.keptList?.length)note('已锁定 '+d.keptList.length+' 趟重排：'+d.keptList.map(k=>'第 '+k.index+' 趟 '+k.theme+' '+k.start+' 层起（F'+k.floor+'）').join('；')+'。其余趟次已自动避开这些队员，到达目标层需实际抽到对应主题。','day-gain');
+      if(d.keptList?.length)note('已锁定 '+d.keptList.length+' 趟重排：'+d.keptList.map(k=>'第 '+k.index+' 趟 '+k.theme+' '+k.start+' 层起'+(k.floor?'（F'+k.floor+'）':'')).join('；')+'。其余趟次已自动避开这些队员，到达目标层需实际抽到对应主题。','day-gain');
       else if(d.kept)note('已为第 '+d.kept.index+' 趟留队 · '+d.kept.theme+' · '+d.kept.start+' 层起。目标 '+d.kept.floor+' 层需实际抽到该主题。再次规划可取消预留。','day-gain');
       if(d.cutoff)note('截止 '+new Date(d.cutoff).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})+' 前派出 '+d.n+' 趟 · 请及时收队','day-gain');
       if(d.reason)note(d.reason,'day-warn');
-      if(d.reroutes?.length&&!stale&&!selected&&!calculating&&!tomorrow){
+      if(!hasJoint&&d.reroutes?.length&&!stale&&!selected&&!calculating&&!tomorrow){
         const box=create('details',null,'day-totals mine-alts');
         box.dataset.key='reroutes';
         box.append(create('summary','本趟可刷出更多至尊 · '+d.reroutes.length+' 种主题'));
@@ -1041,6 +1464,7 @@ function mount(readSave,iconImg){
         card.append(box);
       }
       for(const c of d.deepChecks||[]){
+        if(hasJoint&&c.hits)continue;
         const title='第 '+c.index+' 趟 · '+c.floor+' 层至尊';
         if(!c.hits){
           const warn=create('div',null,'day-warn mine-deep-warn');
@@ -1080,6 +1504,7 @@ function mount(readSave,iconImg){
         }
       }
       if(!d.mega&&only)note('当前尚未开放至尊晶洞。','day-warn');
+      if(hasJoint)card.append(create('strong','未刷新排程 · 按实际矿道与抽取概率估算','jc-base-title'));
       const top=create('div',null,'day-stats');
       const stats=only?[['预计至尊',d.loot[4]],['预计传说',d.loot[3]],d.until?['预计糖果',sumLoot(d.loot,5)]:['透视至尊',d.possibleSup]]:
         [['至尊',d.loot[4]],['传说',d.loot[3]],['晶洞总数',sumLoot(d.loot,0)],['糖果总数',sumLoot(d.loot,5)]];
@@ -1235,7 +1660,7 @@ function mount(readSave,iconImg){
     const validScanTrips=v=>Number.isInteger(v)&&v>=5&&v<=50?v:10;
 
     function loadTrainer(){
-      plans=[];viewId='';writing=false;locks.clear();lockNotice='';
+      plans=[];viewId='';writing=false;jointView=null;locks.clear();lockNotice='';
       trainer=who();request++;stamp='';reading=false;lastData=null;selectedDay='';detailState.clear();
       foldStates.clear();expandedXray.clear();setClock(null);
       results.replaceChildren();status.textContent='';settingsReady=false;
@@ -1522,7 +1947,7 @@ function mount(readSave,iconImg){
       if(!settingsReady)await settings;
       const account=trainer;
 
-      if(module.hidden||op==='status'&&(touching||performance.now()-lastMotion<230&&stamp&&options.passive||assembling||reading||[...results.querySelectorAll('.mint-step')].some(el=>el.isHeld?.())||document.activeElement?.closest('.mint-step,.mine-weights,.mine-speed-line,.mine-mu-custom')))return;
+      if(module.hidden||op==='status'&&(touching||performance.now()-lastMotion<230&&stamp&&options.passive||assembling||reading||[...results.querySelectorAll('.mint-step')].some(el=>el.isHeld?.())||document.activeElement?.closest('.mint-step,.mine-weights,.mine-speed-line,.mine-mu-custom,.jc-slider')))return;
       const ticket=++request;
       reading=true;
       let response;
