@@ -1,3 +1,10 @@
+// Register the local module only on the dedicated offline sandbox page.
+// Other contexts (including the static user script) initialize it normally.
+(function(load){
+  if(Array.isArray(globalThis.PCPWorkerParts)&&typeof document!=='undefined'&&document.currentScript?.hasAttribute('data-offline-module'))
+    globalThis.PCPWorkerParts.push('('+load.toString()+')();');
+  else load();
+})(function(){
 (function (root) {
   'use strict';
 
@@ -848,3 +855,5 @@
 
   root.PCPOffline = { simulate, bossForecast };
 })(globalThis);
+
+});

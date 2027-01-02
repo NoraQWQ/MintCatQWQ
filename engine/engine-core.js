@@ -1,3 +1,10 @@
+// Register the local module only on the dedicated offline sandbox page.
+// Other contexts (including the static user script) initialize it normally.
+(function(load){
+  if(Array.isArray(globalThis.PCPWorkerParts)&&typeof document!=='undefined'&&document.currentScript?.hasAttribute('data-offline-module'))
+    globalThis.PCPWorkerParts.push('('+load.toString()+')();');
+  else load();
+})(function(){
 /* PokeCatch Route-Shiny Planner - offline engine core.
  *
  * Runs a private copy of the game bundle in a stubbed environment (no DOM, no
@@ -1498,4 +1505,6 @@
     return result;
   }
   return { tradeSources, boot: boot, summary: summary, plan: plan, targetSearch: targetSearch, taste: taste, special: special, dex: dex, pokeblock: pokeblock, megaInfo: megaInfo, seedOf: seedOf, nanabHint: nanabHint };
+});
+
 });

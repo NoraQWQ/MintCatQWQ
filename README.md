@@ -1,4 +1,4 @@
-# 薄荷猫QWQ (MintCatQWQ) v2.11.1
+# 薄荷猫QWQ (MintCatQWQ) v2.12.0
 
 PokeCatch Online 本地助手（Chrome / Edge 扩展 + 电脑油猴 / iOS 用户脚本），作者 **NoraQWQ**。所有核心计算、语言包、精英战斗模拟与预览均在本机运行，不上传存档。
 
@@ -6,9 +6,13 @@ PokeCatch Online 本地助手（Chrome / Edge 扩展 + 电脑油猴 / iOS 用户
 
 同主题按成员提供多支实测候选。先选推荐组合，点换队比较直掉、传说、糖果、其他物品与用时。可锁定多趟再重排，保存时记录选择。定价看至尊与省时折算，积分按六项分值，速通优先在截止前派完。组合为候选估算，独立于未刷新排程和候选验证。刷新对全部空栏生效，命中率只描述找到主题的机会。模拟不会操作游戏。
 
+## 更新与面板操作
+
+iOS 的脚本更新页提供最新版和备用下载链接。游戏页限制跨站请求，请查看下载文件里的 @version，确认版本后再在脚本管理器中替换。扩展更新页会验证脚本签名清单和文件摘要。暂时没有可用更新源时不会标记为最新。
+
 ## 安装与回退
 
-1. 下载 [MintCatQWQ-v2.11.1.zip](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.11.1.zip) 并解压（也可以直接克隆本仓库根目录加载）。如已装旧版或同类插件，请先停用，避免多个面板同时运行。
+1. 下载 [MintCatQWQ-v2.12.0.zip](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.12.0.zip) 并解压（也可以直接克隆本仓库根目录加载）。如已装旧版或同类插件，请先停用，避免多个面板同时运行。
 2. 在 Chrome 打开 `chrome://extensions/`（或 Edge 打开 `edge://extensions/`），开启开发者模式，点击「加载已解压的扩展程序」，选择直接包含 `manifest.json` 的目录并保留该目录。
 3. 刷新游戏页，点击悬浮条上的薄荷猫图标打开面板。拖动标题栏可移动，拖动边缘可缩放。
 4. 回退时停用新版、启用旧版并刷新游戏页面。请保留网站数据，清除网站数据可能移除本地存档和标记。
@@ -33,7 +37,7 @@ PokeCatch Online 本地助手（Chrome / Edge 扩展 + 电脑油猴 / iOS 用户
 
 ## 油猴 / iOS 用户脚本
 
-下载 [MintCatQWQ-v2.11.1.user.js](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.11.1.user.js)。
+下载 [MintCatQWQ-v2.12.0.user.js](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.12.0.user.js)。
 更新页按设备提供下载。电脑可备份覆盖，安卓手机下载 ZIP，iOS 下载 JS。iOS 脚本由发布工具单独构建，更新页通过 GitHub 下载并核对大小及 SHA-256。将 `.user.js` 导入电脑端 Tampermonkey / Violentmonkey 或 iOS 用户脚本管理器，允许访问游戏站点后刷新。请避免同时启用多个版本。
 
 v2.7.4 起，用户脚本改为全量内置静态规则引擎，不再依赖 `blob:` iframe 或 `blob:` Worker，在站点严格 CSP 策略下全部功能（含图鉴、路闪、精英模拟、培育屋、捕获 k 值、离线预测与地下通道规划）均可直接运行。电脑端日常仍推荐安装扩展 ZIP 版以获得多核并行提速与一键覆盖更新。脚本更新时从扩展更新页或 GitHub Releases 重新下载并替换即可。

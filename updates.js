@@ -122,33 +122,25 @@ const updates = (()=>{
   async function check(report=()=>{}){
     let tagPromise=null;
     const getTag=()=>tagPromise??=latestCdnTag();
-    return routes(report,null,async(source,tick)=>{
+    return freshest(['gcore','testingcf','direct','api','fastly','cdn'],async source=>{
+      const tick=()=>{},label=routeLabels[source];
       if(cdnHosts[source]){
         const base=cdnHosts[source];
-        const tag=await getTag();
         const tryRead=async ref=>{
-          const raw=await receive(base+ref+'/downloads/update.json',65536,tick,undefined,9000,10000,25000);
+          const raw=await receive(base+ref+'/downloads/update.json',65536,tick,undefined,7000,8500,11500);
           return {raw,info:await verify(raw)};
         };
-        let best=null;
-        if(tag){
-          try{best=await tryRead('v'+tag)}catch(e){if(e.message===invalid)throw e}
-        }
-        if(!best||!best.info.newer){
-          try{
-            const mainRes=await tryRead('main');
-            if(!best||compare(mainRes.info.version,best.info.version)>0)best=mainRes;
-          }catch(e){if(e.message===invalid)throw e;if(!best)throw e}
-        }
+        const [main,tagged]=await Promise.allSettled([tryRead('main'),getTag().then(tag=>tag?tryRead('v'+tag):null)]);
+        const best=[main.value,tagged.value].filter(Boolean).sort((a,b)=>compare(b.info.version,a.info.version))[0];
         if(!best)throw Error(access);
         tick(best.raw.byteLength,best.raw.byteLength,true);
-        return {...best.info,source,zipUrl:directBase+'v'+best.info.version+'/'+best.info.zipPath};
+        return {...best.info,source,label,zipUrl:directBase+'v'+best.info.version+'/'+best.info.zipPath};
       }
       if(source==='direct'){
         const raw=await receive(directLatest,65536,tick,undefined,5500,10000,30000);
         const info=await verify(raw);
         tick(raw.byteLength,raw.byteLength,true);
-        return {...info,source,zipUrl:directBase+'v'+info.version+'/'+info.zipPath};
+        return {...info,source,label,zipUrl:directBase+'v'+info.version+'/'+info.zipPath};
       }
       const relRaw=await receive(apiLatest,512*1024,tick,'application/vnd.github+json',5500,10000,30000);
       const rel=JSON.parse(new TextDecoder().decode(relRaw));
@@ -160,18 +152,23 @@ const updates = (()=>{
       const zipAsset=assets.find(a=>a?.name===info.zipPath&&typeof a.browser_download_url==='string');
       const zipUrl=zipAsset&&allowedUrl.test(zipAsset.browser_download_url)?zipAsset.browser_download_url:directBase+'v'+info.version+'/'+info.zipPath;
       tick(raw.byteLength,raw.byteLength,true);
-      return {...info,source,zipUrl,size:Number(zipAsset?.size)||0};
-    });
+      return {...info,source,label,zipUrl,size:Number(zipAsset?.size)||0};
+    },report);
   }
   async function download(info,report=()=>{}){
     const fallbackUrl=directBase+'v'+info.version+'/'+info.zipPath;
     const pref=info.source==='fastly'?'gcore':info.source;
-    const bytes=await routes(report,pref,async(source,tick)=>{
+    const checked=async raw=>{
+      const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),b=>b.toString(16).padStart(2,'0')).join('');
+      if(info.sha256!==sha)throw Error(invalid);
+      return raw;
+    };
+    return routes(report,pref,async(source,tick)=>{
       if(cdnHosts[source]){
         const url=cdnHosts[source]+'v'+info.version+'/downloads/'+info.zipPath;
         const raw=await receive(url,24*1024*1024,(size,len)=>tick(size,len||info.size||0),undefined,12000,15000,120000);
         tick(raw.byteLength,raw.byteLength,true);
-        return raw;
+        return checked(raw);
       }
       let url=source==='direct'?fallbackUrl:(info.zipUrl||fallbackUrl);
       if(source==='api'&&!info.zipUrl){
@@ -182,13 +179,56 @@ const updates = (()=>{
       }
       const raw=await receive(url,24*1024*1024,(size,len)=>tick(size,len||info.size||0),undefined,5500,12000,90000);
       tick(raw.byteLength,raw.byteLength,true);
-      return raw;
+      return checked(raw);
     });
-    const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-    if(info.sha256!==sha)throw Error('安装包 SHA-256 校验失败，未写入文件。');
-    return bytes;
   }
-  return {current,check,download,verify,compare};
+  function freshest(list,probe,report=()=>{}){
+    report({attempt:1,max:1,label:'正在核对更新线路',size:0,total:0});
+    return new Promise((resolve,reject)=>{
+      let pending=list.length,best,last,closed=false,settle;
+      const deadline=setTimeout(finish,18000);
+      function finish(){
+        if(closed)return;
+        closed=true;clearTimeout(deadline);clearTimeout(settle);
+        if(!best){reject(last||Error(access));return}
+        if(best.source)savePreferredRoute(best.source);
+        report({attempt:1,max:1,label:best.label,size:1,total:1,done:true});
+        resolve(best);
+      }
+      for(const source of list)Promise.resolve().then(()=>probe(source)).then(info=>{
+        if(closed)return;
+        if(!best||compare(info.version,best.version)>0)best=info;
+        if(best.newer&&!settle)settle=setTimeout(finish,1800);
+      }).catch(err=>{if(err?.message===invalid)last=err}).finally(()=>{if(!--pending)finish()});
+    });
+  }
+  async function iosLatest(minVersion=current){
+    const repo='NoraQWQ/MintCatQWQ',file='ios-update.json';
+    const choices=['gcore','testingcf','fastly','cdn'].map(h=>'https://'+h+'.jsdelivr.net/gh/'+repo+'@main/downloads/'+file);
+    choices.push('https://github.com/'+repo+'/releases/latest/download/'+file);
+    if(compare(minVersion,current)>0)choices.unshift(...choices.slice(0,2).map(x=>x.replace('@main/','@v'+minVersion+'/')));
+    return freshest(choices,async url=>{
+      const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),8500);
+      try{
+        const res=await fetch(url,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:ctl.signal});
+        if(!res.ok||!/^https:\/\/((gcore|testingcf|fastly|cdn)\.jsdelivr\.net|github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)\//.test(res.url))throw Error(access);
+        const chunks=[],reader=res.body.getReader();let length=0;
+        for(;;){
+          const {value,done}=await reader.read();if(done)break;
+          if((length+=value.length)>4096)throw Error(invalid);
+          chunks.push(value);
+        }
+        const {version,size,sha256,signature}=JSON.parse(await new Blob(chunks).text());
+        if(typeof version!=='string'||!/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(version)||!Number.isSafeInteger(size)||size<1||size>16000000||!/^[a-f0-9]{64}$/.test(sha256))throw Error(invalid);
+        const key=await crypto.subtle.importKey('spki',decode(publicKey),{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+        const data=new TextEncoder().encode('PokeCatchQWQ/v1/'+JSON.stringify(['MintCatQWQ-iOS',version,size,sha256]));
+        if(!await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,decode(signature),data))throw Error(invalid);
+        if(compare(version,minVersion)<0)throw Error(access);
+        return {version,size,sha256,newer:compare(version,current)>0};
+      }finally{clearTimeout(timer);ctl.abort()}
+    });
+  }
+  return {current,check,download,verify,compare,iosLatest};
 })();
 
 if(typeof document==='undefined'){
@@ -289,7 +329,7 @@ if(typeof document==='undefined'){
           return true;
         }).then(reply,()=>reply(false));
     }else if(msg?.type==='pcp-check-update'){
-      if(lastCheck&&Date.now()-lastCheck.at<300000){reply({version:lastCheck.version,newer:lastCheck.newer});return}
+      if(lastCheck&&Date.now()-lastCheck.at<60000){reply({version:lastCheck.version,newer:lastCheck.newer});return}
       pending??=updates.check().then(({version,newer})=>{lastCheck={version,newer,at:Date.now()};return {version,newer}},()=>({newer:false})).finally(()=>{pending=null});
       pending.then(reply);
     }else return;

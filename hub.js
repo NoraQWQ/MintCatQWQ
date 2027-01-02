@@ -38,13 +38,14 @@
     const update=document.createElement('button');
     update.type='button';update.id='pcp-update';
     update.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>';
-    if(!chrome.runtime.ios)panel.querySelector('#pcp-close').before(update);
+    panel.querySelector('#pcp-close').before(update);
     function badge(label,lit=false){
       update.title=label;update.setAttribute('aria-label',label);update.classList.toggle('has-update',lit);
     }
     badge('检查更新');
     update.onclick=async e=>{
       if(!e.isTrusted)return;
+      if(chrome.runtime.ios){chrome.runtime.openUpdate(panel);return}
       try{if(await chrome.runtime.sendMessage({type:'pcp-open-update'}))return}catch{}
       badge('请刷新游戏页后再检查更新');
     };
@@ -83,7 +84,7 @@
         void notify();
       }catch{}
     }
-    setInterval(check,30*60*1000);
+    if(!chrome.runtime.ios)setInterval(check,5*60*1000);
     window.addEventListener('online',check);
     document.addEventListener('visibilitychange',check);
     const version=chrome.runtime.getManifest().version;
@@ -153,7 +154,7 @@
       ['elite','精英','选玩法和难度｜试算队伍｜核对技能','稳定偏向胜率，速杀偏向用时。方块首领周末可选「多彩 · 周末」；世界首领阿尔宙斯支持普通、精英与异色战（精英/异色按 1 或 3 个属性模拟）。检查队伍与禁用技能后再组队，开战前请在游戏里确认。'],
       ['friends','好友','查看好友｜核对礼物｜回游戏操作','检查当天的礼物和好友状态。在线数据未返回时先回到游戏好友页同步，不要把暂未读取当成已领完。'],
       ['training','进阶','选培养目标｜比较章节｜核对资源','按目标比较不同章节的轮数和时间，结合金币和糖果掉落选择。每百轮是长期估计，短期掉落会波动。'],
-      ['mine','地下通道','查看晶洞｜选择算法｜规划并保存','定价先比较至尊，再看传说。主力在多个趟次都能发挥作用时，会考虑占用它的代价，尽量让更多趟达标。开启「省时折算」后可自定义每省 10 小时抵多少颗传说晶洞（支持 0.5 / 1 / 2 / 3 快捷档或自由填写）。','积分按六项数量分别乘分值，再加总。适合愿意用部分高品质奖励换糖果或其他晶洞的人。填 0 不加分，同分仍会比较品质。','速通按设备时间设置最后出发时刻，属于所选游戏日。优先占满已解锁的空栏，最多四队并行，队伍到点请及时收回。先争取派完，再比较至尊和传说。最后一趟可以稍后收，是候选范围内的估算。','定价、积分、速通都能比较多趟组合。点「换队或主题」查看同主题备选队。红色成员表示跨趟重复，点「解决冲突」保留锁定项、重配其他趟。可同时锁几队后带锁重排，也可保存当前选择。','多趟配队是假设抽中目标主题的条件方案。下方实际排程仍按已有空栏和未知抽取的概率计算。刷新会换掉全部空栏，目标被占用时先收回。按直掉预算调整次数，多至尊日可额外尝试两次，砸晶洞收入不计。等待命中率按当前候选抽样估计，无法保证抽到或实际掉落。刷新、收队或派遣后请重新规划。','在至尊优先下切换三种算法。定价和积分支持候选验证。快速规划适合先看排程，候选验证继续比较候选组合，最优范围限于已验证候选。今日次数用完可规划明日。保存方案后刷新仍可查，派遣或召回后请重算。'],
+      ['mine','地下通道','查看晶洞｜选择算法｜规划并保存','定价先比较至尊，再看传说。主力在多个趟次都能发挥作用时，会考虑占用它的代价，尽量让更多趟达标。开启「省时折算」后可自定义每省 10 小时抵多少颗传说晶洞（支持 0.5 / 1 / 2 / 3 快捷档或自由填写）。','积分按六项数量分别乘分值，再加总。适合愿意用部分高品质奖励换糖果或其他晶洞的人。填 0 不加分，同分仍会比较品质。','速通按设备时间设置最后出发时刻，属于所选游戏日。优先占满已解锁的空栏，最多四队并行，队伍到点请及时收回。先争取派完，再比较至尊和传说。最后一趟可以稍后收，是候选范围内的估算。','定价、积分、速通都能比较多趟组合。点「换队或主题」查看同主题备选队。直接输入 5–50 趟、0–1000 层，回车或点空白确认，计算中修改留给下次规划。红色成员表示跨趟重复，点「解决冲突」保留锁定项、重配其他趟。可同时锁几队后带锁重排，也可保存当前选择。','多趟配队是假设抽中目标主题的条件方案。下方实际排程仍按已有空栏和未知抽取的概率计算。刷新会换掉全部空栏，目标被占用时先收回。按直掉预算调整次数，多至尊日可额外尝试两次，砸晶洞收入不计。等待命中率按当前候选抽样估计，无法保证抽到或实际掉落。刷新、收队或派遣后请重新规划。','在至尊优先下切换三种算法。定价和积分支持候选验证。快速规划适合先看排程，候选验证继续比较候选组合，最优范围限于已验证候选。今日次数用完可规划明日。保存方案后刷新仍可查，派遣或召回后请重算。'],
       ['family','家族 +1','搜索家族｜看进化分支｜核对持有','按家族查看成员和缺口。不同形态或分支可能需要不同条件，操作前先核对卡片上的实际持有。'],
       ['trade','交换','选范围｜看匹配｜核对额度','普通和异色分开核对。匹配结果受当前库存、额度和挂单变化影响。交换前再核对双方目标。'],
       ['casino','游戏城','选玩法｜设置目标｜手动操作','老虎机点亮允许的倍率，再填预算。每档从自己的下一转开始计数，按建议次数执行。全部余额随存档更新，手动预算最多按当前余额计算。','推币机点台面上的晶石或胡地进化石，也可点下方清单。对准上方标线投币，底部亮色为得奖口。建议根据存档快照和钉板偏移计算，碰撞会改变路线，物品移动后请重新核对。','弹珠台可选择查看次数和道具类型。次序按神秘道具触发次数计算，一颗弹珠不一定触发一次。'],
@@ -327,11 +328,12 @@
       const name=panel.querySelector('#hub-name'),code=panel.querySelector('#hub-code');
       const nickname=String(t.name??'').trim()||'训练家';
       const tag=String(t.tag??'').trim().replace(/^[#＃]/,'');
-      name.textContent=nickname+(/^[0-9]+$/.test(tag)&&!/[#＃][0-9]+$/.test(nickname)?'#'+tag.padStart(4,'0'):'');
-      name.title=name.textContent;
+      const full=nickname+(/^[0-9]+$/.test(tag)&&!/[#＃][0-9]+$/.test(nickname)?'#'+tag.padStart(4,'0'):'');
+      if(name.textContent!==full){name.textContent=full;name.title=full}
       panel.querySelector('#hub-profile').classList.toggle('hub-long',[...name.textContent].length>8);
       const id=String(t.id??'').trim();
-      code.textContent=id?'ID　'+(/^\d{1,5}$/.test(id)?id.padStart(5,'0'):id):'等待读取存档';
+      const display=id?'ID　'+(/^\d{1,5}$/.test(id)?id.padStart(5,'0'):id):'等待读取存档';
+      if(code.textContent!==display)code.textContent=display;
       const [normal,shiny]=panel.querySelectorAll('#hub-record strong');
       let a=0,b=0;
       for(const entry of Object.values(s?.dex||{})){

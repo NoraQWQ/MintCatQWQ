@@ -1,3 +1,10 @@
+// Register the local module only on the dedicated offline sandbox page.
+// Other contexts (including the static user script) initialize it normally.
+(function(load){
+  if(typeof document!=='undefined'&&document.currentScript?.hasAttribute('data-offline-module'))
+    (globalThis.PCPWorkerParts=[]).push('('+load.toString()+')();');
+  else load();
+})(function(){
 /* Shared isolated game-bundle runtime used by engine-core, ug-sandbox, and off-worker. */
 function createPCPGameRuntime() {
   'use strict';
@@ -325,3 +332,5 @@ if (typeof module === 'object' && module.exports) {
   globalThis.createPCPGameRuntime = createPCPGameRuntime;
   globalThis.PCPGameRuntime = createPCPGameRuntime();
 }
+
+});

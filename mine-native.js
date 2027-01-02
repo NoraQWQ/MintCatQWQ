@@ -2703,6 +2703,12 @@ window.addEventListener('message',pair);
         job.sims=played;job.hits=hits;job.total=job.done=played+hits;
         job.pct=Math.max(job.pct||8,verifying?72:92);
         job.stats={mode:job.scope.mode,level:job.level,played,hits,teams:plan.teams,weights:job.scope.weights,mu:job.scope.mu,muLegend:job.scope.muLegend};
+        // A discarded probe is still a valid simulation for subsequent plans.
+        // Keep it out of the candidate table and reuse only with matching traits.
+        for(const {a,r} of [...plan.discarded||[],...plan.rows]){
+          if(a.uids.every(u=>traits.has(u)))reuse.samples.set(JSON.stringify([a.uids,a.themeKey,a.start,a.seed,a.sky]),{a,sig:signature(a),r});
+          if(reuse.samples.size>4096)reuse.samples.delete(reuse.samples.keys().next().value);
+        }
         for(const {a,r} of plan.rows){
           const {uids,themeKey:t,start,seed}=a,i=seed-base,ids=uids.map(u=>byUid.get(u));
           if(!(i>=0&&i<count)||ids.some(x=>!x)||!ugCanGo(ids.map(x=>x.p)))throw Error('stale');
@@ -2714,8 +2720,6 @@ window.addEventListener('message',pair);
           }
           row.samples.set(t,r);
           history.samples.set(actionKey(uids,t,start,seed),r);
-          reuse.samples.set(JSON.stringify([uids,t,start,seed,a.sky]),{a,sig:signature(a),r});
-          if(reuse.samples.size>3000)reuse.samples.delete(reuse.samples.keys().next().value);
         }
         if(keeps.length){
           for(const kp of keeps){
@@ -3591,8 +3595,65 @@ window.addEventListener('message',pair);
       const matched=step?.th.filter(k=>step.entry.samples.get(k)?.supremeFloors.includes(floor)).length||0;
       if(trials)deepChecks.push({index:st.sent+i+1,floor,trials,max,peak,routes:[...routes.values()],hits:hits.size,matched,branches:step?.th.length||0});
     }
+    // A conditional itinerary is separate from the unconditional plan and
+    // proof. Only actual, ordered replays may enter the comparison shelf.
+    let joint=null;
+    if(job.scope.goal==='supreme'&&best.steps.length){
+      const people=[],ids=new Map();
+      const ref=u=>{
+        if(!ids.has(u)){ids.set(u,people.length);people.push({uid:u,...monInfo(byUid.get(u).p.mon)})}
+        return ids.get(u);
+      };
+      const groups=[];
+      for(let i=0;i<best.steps.length;i++){
+        const s=best.steps[i],fixed=lockedByTrip.get(i);
+        const map=new Map(),cores=new Set(),seed=base+i;
+        const put=(uids,key,start,r,main=false)=>{
+          if(!r?.loot||r.invalid||r.depth<start||!(r.duration>0)||uids.length!==3||uids.some(u=>!byUid.has(u)))return;
+          const id=JSON.stringify([uids,key,start]);
+          const lock=fixed?.key===key&&fixed.start===start&&fixed.uids.every((u,k)=>uids[k]===u);
+          if(main||lock)cores.add(id);
+          if(map.has(id))return;
+          const loot=r.loot.slice(0,10),shards=r.shards||0;
+          map.set(id,{key,start,team:uids.map(ref),depth:r.depth,ms:r.duration,loot,shards,other:r.other||0,
+            floors:r.supremeFloors||[],score:dayScore(loot,goal,r.other),id});
+        };
+        for(const k of s.th){
+          const r=s.entry.samples.get(k),pick=r?.pick||s.entry;
+          put(pick.team.mons.map(m=>m.uid),k,pick.start,r,true);
+        }
+        let z=0;
+        for(const {uids,th,start,r} of byRun.get(seed)||[]){
+          put(uids,th,start,r);
+          if(++z%180===0)await ugBreathe();
+        }
+        const choices=[];
+        for(const key of all){
+          const list=[...map.values()].filter(r=>r.key===key);
+          list.sort((a,b)=>dayCmp(a.score,b.score)||b.shards-a.shards||a.ms-b.ms);
+          const seen=new Set();let extra=0;
+          for(const r of list){
+            const members=r.team.slice().sort((a,b)=>a-b).join('.');
+            const primary=cores.has(r.id);
+            if(!primary&&(seen.has(members)||(!r.loot[4]&&extra>=3)))continue;
+            if(!r.loot[4])extra++;
+            seen.add(members);
+            const {id,score,...row}=r;
+            choices.push({...row,primary});
+          }
+        }
+        groups.push({index:st.sent+i+1,seed,choices,shown:s.known?s.th[0]:null});
+        await ugBreathe();
+      }
+      const startTime=st.anchor??anchor;
+      const bays=initial.map(b=>({next:b.next,active:b.slot?.theme||null,until:b.slot?Math.max(0,(b.slot.end||startTime)-startTime):0,
+        seen:st.reset||st.U.day!==st.day?[]:(st.U.seen?.[b.bay]||[]).slice()}));
+      joint={id:job.startedAt,base,people,groups,bays,at:startTime,deadline,mode:job.scope.mode,weights:job.scope.weights,mu:goal?.muMs||0,
+        themes:all.map(key=>({key,label:labelTheme(key)})),enabled:refresh.enabled};
+    }
+    const jointReady=joint?.groups.length&&joint.groups.every(g=>g.choices.length);
     const reroutes=[];
-    if(!st.reset&&refresh.ready&&job.scope.goal==='supreme'&&best.steps.length){
+    if(!jointReady&&!st.reset&&refresh.ready&&job.scope.goal==='supreme'&&best.steps.length){
       const first=best.steps[0],score=r=>dayScore(r.loot,goal,r.other||0);
       const firstSup=Math.floor((first.loot?.[4]||0)+1e-7);
       for(const {key,name,p} of refresh.chances){
@@ -3616,6 +3677,9 @@ window.addEventListener('message',pair);
       const rrToday=st.reset||st.U.day!==st.day?0:(+st.U.rr||0);
       const spentToday=unitCost*rrToday*(rrToday+1)/2;
       const activeShards=best.returns.reduce((s,r)=>s+(r.shards||0),0);
+      if(jointReady){
+        refreshPlan={budget:{activeShards:Math.round(activeShards),rrToday,spentToday,unitCost,balance:refresh.balance}};
+      }else{
       const plannedShards=best.shards||0;
       const activeCount=best.returns.length;
       const collectedToday=st.reset?0:Math.max(0,st.sent-activeCount);
@@ -3733,61 +3797,6 @@ window.addEventListener('message',pair);
         }
       };
     }
-    // A conditional itinerary is separate from the unconditional plan and
-    // proof. Only actual, ordered replays may enter the comparison shelf.
-    let joint=null;
-    if(job.scope.goal==='supreme'&&best.steps.length){
-      const people=[],ids=new Map();
-      const ref=u=>{
-        if(!ids.has(u)){ids.set(u,people.length);people.push({uid:u,...monInfo(byUid.get(u).p.mon)})}
-        return ids.get(u);
-      };
-      const groups=[];
-      for(let i=0;i<best.steps.length;i++){
-        const s=best.steps[i],fixed=lockedByTrip.get(i);
-        const map=new Map(),cores=new Set(),seed=base+i;
-        const put=(uids,key,start,r,main=false)=>{
-          if(!r?.loot||r.invalid||r.depth<start||!(r.duration>0)||uids.length!==3||uids.some(u=>!byUid.has(u)))return;
-          const id=JSON.stringify([uids,key,start]);
-          const lock=fixed?.key===key&&fixed.start===start&&fixed.uids.every((u,k)=>uids[k]===u);
-          if(main||lock)cores.add(id);
-          if(map.has(id))return;
-          const loot=r.loot.slice(0,10),shards=r.shards||0;
-          map.set(id,{key,start,team:uids.map(ref),depth:r.depth,ms:r.duration,loot,shards,other:r.other||0,
-            floors:r.supremeFloors||[],score:dayScore(loot,goal,r.other),id});
-        };
-        for(const k of s.th){
-          const r=s.entry.samples.get(k),pick=r?.pick||s.entry;
-          put(pick.team.mons.map(m=>m.uid),k,pick.start,r,true);
-        }
-        let z=0;
-        for(const {uids,th,start,r} of byRun.get(seed)||[]){
-          put(uids,th,start,r);
-          if(++z%180===0)await ugBreathe();
-        }
-        const choices=[];
-        for(const key of all){
-          const list=[...map.values()].filter(r=>r.key===key);
-          list.sort((a,b)=>dayCmp(a.score,b.score)||b.shards-a.shards||a.ms-b.ms);
-          const seen=new Set();let extra=0;
-          for(const r of list){
-            const members=r.team.slice().sort((a,b)=>a-b).join('.');
-            const primary=cores.has(r.id);
-            if(!primary&&(seen.has(members)||(!r.loot[4]&&extra>=3)))continue;
-            if(!r.loot[4])extra++;
-            seen.add(members);
-            const {id,score,...row}=r;
-            choices.push({...row,primary});
-          }
-        }
-        groups.push({index:st.sent+i+1,seed,choices,shown:s.known?s.th[0]:null});
-        await ugBreathe();
-      }
-      const startTime=st.anchor??anchor;
-      const bays=initial.map(b=>({next:b.next,active:b.slot?.theme||null,until:b.slot?Math.max(0,(b.slot.end||startTime)-startTime):0,
-        seen:st.reset?[]:(st.U.seen?.[b.bay]||[]).slice()}));
-      joint={id:job.startedAt,base,people,groups,bays,at:startTime,deadline,mode:job.scope.mode,weights:job.scope.weights,mu:goal?.muMs||0,
-        themes:all.map(key=>({key,label:labelTheme(key)})),enabled:refresh.enabled};
     }
     const events=best.returns.slice(),checks=[];
     let knownLoot=dayZero();

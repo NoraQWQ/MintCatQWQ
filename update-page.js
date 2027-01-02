@@ -46,7 +46,7 @@
     $('choose').textContent=dir?'更换文件夹':'选择插件文件夹';
     $('download').disabled=busy||!info||(!info.newer&&info.version!==updates.current);
     $('download-ios').disabled=busy;
-    $('download-ios').textContent=info?.newer?'下载 JS':'下载本版 JS';
+    $('download-ios').textContent='下载最新 iOS JS';
     $('restore').hidden=!desktop||!backup;
     if(backup)$('restore').textContent='恢复 v'+backup.old+' 的备份';
     if(!desktop)$('folder').textContent='电脑支持文件夹覆盖更新。当前浏览器不能写入目录，请下载 ZIP 或 iOS 脚本。';
@@ -67,7 +67,7 @@
     try{
       info=await updates.check(report);
       const newer=info.newer,same=info.version===updates.current;
-      $('result').textContent=newer?'发现新版 v'+info.version:same?'当前已是最新版本':'当前版本高于已发布版本';
+      $('result').textContent=newer?'发现新版 v'+info.version:same?'已连接线路暂无新版':'当前版本高于已发布版本';
       $('message').textContent=(newer?'作者签名已通过验证，下载后会在本机校验安装包。':same?'作者签名已验证，以下是本版更新。':'已发布版本为 v'+info.version+'，无需降级。');
       if(newer||same)for(const note of info.changelog){
         const line=document.createElement('li');line.textContent=note;$('notes').append(line);
@@ -139,17 +139,10 @@
   // The signed ZIP binds the exact length and digest of a separately built
   // public user script. This page only downloads bytes, never executes them.
   async function iosDownload(currentOnly){
-    const version=!currentOnly&&info?.newer?info.version:updates.current;
-    if(!/^\d+\.\d+\.\d+$/.test(version))throw Error('无效的版本号。');
-    let meta;
-    if(version===updates.current){
-      meta=await (await fetch(chrome.runtime.getURL('ios-release.json'))).json();
-    }else{
-      const files=await installer.unpack(await fetchZip(),version);
-      const rec=files.find(f=>f.name==='ios-release.json');
-      if(!rec)throw Error('这个版本缺少 iOS 校验信息。');
-      meta=JSON.parse(new TextDecoder().decode(rec.data));
-    }
+    progress(currentOnly?'正在读取本版校验信息…':'正在独立查找已签名的最新 iOS 脚本…');
+    const meta=currentOnly?await (await fetch(chrome.runtime.getURL('ios-release.json'))).json():
+      await updates.iosLatest(info?.newer?info.version:updates.current);
+    const version=currentOnly?updates.current:meta.version;
     if(meta.version!==version||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>16000000||!/^[a-f0-9]{64}$/.test(meta.sha256))throw Error('脚本校验信息无效。');
     const name='MintCatQWQ-v'+version+'.user.js';
     progress('正在下载并核对 iOS 脚本 v'+version+'…');

@@ -926,7 +926,7 @@
     const full=input.uncertain||n>draws.length;
     // A reroll affects only the currently free bays. Never substitute an
     // unobserved theme into the schedule or credit it to today's forecast.
-    const targets=[],fill=[],first=new Set([...shown,...input.refreshThemes||[]]);
+    const fallback=[],targets=[],fill=[],first=new Set([...shown,...input.refreshThemes||[]]);
     for(const j of original.filter(Boolean)){
       const i=j.i, live=i===0&&shown.length?shown:themes;
       const possible=i===0&&shown.length?[...first]:themes;
@@ -942,7 +942,7 @@
             fill.push(alt);
             // A reserve can fail the high starting floor in just one theme.
             // Supply a legal floor-one fallback for every possible draw.
-            if(speed&&highest.start!==1)fill.push({...alt,a:{...alt.a,start:1}});
+            if(speed&&highest.start!==1)fallback.push(alt);
           }
         }
       }
@@ -970,6 +970,8 @@
       }
     }
     await play(fill,'fill');
+    if(fallback.length)await play(fallback.filter(j=>!actual.get(key(j.a)))
+      .map(j=>({...j,a:{...j.a,start:1}})),'fill');
     const retry=[];
     for(const {test,f,o,pool} of targets){
       const r=actual.get(key(test.a));
@@ -1085,7 +1087,7 @@
         }
       }
     }
-    const probeStart=rows.length;
+    const probeStart=rows.length,discarded=[];
     await play(pilot,'fill');
     const expand=[];
     for(const x of targetsByTrip){
@@ -1096,14 +1098,31 @@
       }
       const gap=x.goal-peak;
       if(gap>(input.verify?28:17))continue;
-      const depth=gap<=10?(input.verify?60:44):(input.verify?28:12);
+      x.near=gap<=10;
+      // Fast mode widens promising starts in two passes. Keep the full
+      // verification budget and every alternative that was actually simulated.
+      const depth=input.verify?(gap<=10?60:28):(x.near?12:7);
       for(const p of x.pool.slice(0,depth))expand.push(task(x.i,x.t,x.o,p));
     }
     await play(expand,'fill');
+    if(!input.verify){
+      const more=[];
+      for(const x of targetsByTrip){
+        const sample=x.pool.slice(0,12).map(p=>actual.get(key(task(x.i,x.t,x.o,p).a))).filter(Boolean);
+        const gap=x.goal-Math.max(0,...sample.map(r=>r.depth));
+        if(!x.near&&gap>5)continue;
+        const hits=sample.filter(r=>r.supremeFloors?.includes(x.goal)).length;
+        // Leave room for a rare single-team hit. On near misses search
+        // deeper, then stop widening starts that already have several hits.
+        const extent=hits>=4?16:hits>=2?24:gap<=3?44:32;
+        for(const p of x.pool.slice(0,extent))more.push(task(x.i,x.t,x.o,p));
+      }
+      await play(more,'fill');
+    }
     // Avoid passing hundreds of losing probes into the exact solver.
     for(let k=rows.length-1;k>=probeStart;k--){
       const {a,r}=rows[k];
-      if(!r.loot[4]&&!(a.seed===base&&shown.includes(a.themeKey)))rows.splice(k,1);
+      if(!r.loot[4]&&!(a.seed===base&&shown.includes(a.themeKey)))discarded.push(...rows.splice(k,1));
     }
     // Complete a few mutually disjoint alternatives for the probability
     // solver. The comparison view keeps even single-theme hits.
@@ -1131,7 +1150,7 @@
     }
     await play(cover,'fill');
     onProgress?.({phase:'solve',done:1,total:1});
-    return {rows,path,grades:[...grades],tested:actual.size,teams:teams.length};
+    return {rows,discarded,path,grades:[...grades],tested:actual.size,teams:teams.length};
   }
 
 
@@ -1157,7 +1176,7 @@
         let cursor=0;
         async function drain(port){
           while(cursor<work.length){
-            const size=Math.min(4,Math.max(1,Math.ceil((work.length-cursor)/(ports.length*2))));
+            const size=Math.min(12,Math.max(1,Math.ceil((work.length-cursor)/(ports.length*3))));
             const ids=work.slice(cursor,cursor+=size);
             const r=await new Promise((resolve,reject)=>{
               port.onmessage=({data:d})=>d.error?reject(Error(d.error)):resolve(d.out);

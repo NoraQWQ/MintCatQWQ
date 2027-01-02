@@ -37,7 +37,6 @@ body.pcp-light #pcp-hud-list{box-shadow:0 8px 30px #153b6938}
 body.pcp-light #pcp-hud #pcp-hud-open.on{box-shadow:0 0 0 2px #b57500}
 body.pcp-light #pcp-panel .pcp-resize{background:#25496c10}
 #pcp-panel .pcp-resize::before{background:var(--handle);box-shadow:none}
-#pcp-panel .pcp-resize-x::before{background:var(--handle)}
 #pcp-panel .pcp-resize-xy::before{border-color:var(--handle)}
 #pcp-panel [hidden]{display:none!important}
 #pcp-panel .pcp-head{padding:1px 5px 7px 47px}

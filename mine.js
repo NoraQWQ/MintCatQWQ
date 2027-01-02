@@ -526,10 +526,13 @@ function mount(readSave,iconImg){
       return card;
     }
 
-    function stepper(id,title,value,min,max,running,commit){
+    function stepper(id,title,value,min,max,commit){
       const wrap=create('div',null,'mint-step'),input=create('input');
       const label=create('label',title);label.htmlFor=id;
-      Object.assign(input,{id,type:'number',value,min,max,step:1,disabled:running,inputMode:'numeric'});
+      Object.assign(input,{id,type:'text',value,inputMode:'numeric',autocomplete:'off',pattern:'[0-9]*'});
+      input.setAttribute('role','spinbutton');
+      for(const [k,v] of Object.entries({min,max,now:value}))input.setAttribute('aria-value'+k,v);
+      input.title='输入整数 '+min+'–'+max+'，回车确认。当前计算沿用原参数。';
       input.setAttribute('aria-label',title);
       wrap.append(label,input);
       let repeat,held=false;
@@ -539,8 +542,8 @@ function mount(readSave,iconImg){
         window.removeEventListener('blur',finish);
         const raw=input.value.trim();
         const n=raw!==''&&Number.isFinite(normalize())?normalize():value;
-        input.value=String(n);
-        if(n!==value&&wrap.isConnected){value=n;commit(n);stamp='';void perform('filter')}
+        input.value=String(n);input.setAttribute("aria-valuenow",n);
+        if(n!==value&&wrap.isConnected){value=n;commit(n);stamp='';if(!lastData?.dailyRunning&&progressRow.hidden)void perform('filter')}
       };
       wrap.addEventListener('click',e=>e.stopPropagation());
       label.addEventListener('click',e=>{
@@ -550,15 +553,18 @@ function mount(readSave,iconImg){
       input.addEventListener('pointerdown',e=>e.stopPropagation());
       input.addEventListener('mousedown',e=>e.stopPropagation());
       input.addEventListener('focus',()=>{try{input.select()}catch{}});
-      input.onchange=finish;
+      input.oninput=()=>{if(!input.isComposing)input.value=input.value.normalize('NFKC').replace(/[^0-9]/g,'')};
+      input.addEventListener('keyup',e=>e.stopPropagation());
+      input.addEventListener('keypress',e=>e.stopPropagation());
       input.onblur=finish;
       input.onkeydown=e=>{
         e.stopPropagation();
-        if(e.key==='Enter'){e.preventDefault();finish();input.blur()}
+        if(e.key==='Enter'){e.preventDefault();input.blur()}
+        else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();input.value=String(Math.min(max,Math.max(min,normalize()+(e.key==='ArrowUp'?1:-1))))}
         else if(e.key==='Escape'){e.preventDefault();input.value=String(value);input.blur()}
       };
       for(const d of [1,-1]){
-        const b=create('button',d>0?'▲':'▼');b.type='button';b.disabled=running;
+        const b=create('button',d>0?'▲':'▼');b.type='button';
         b.setAttribute('aria-label',(d>0?'增加':'减少')+title);
         const step=()=>{input.value=String(Math.min(max,Math.max(min,(Number.isFinite(normalize())?normalize():value)+d)))};
         b.onpointerdown=e=>{
@@ -1012,7 +1018,7 @@ function mount(readSave,iconImg){
       const saved=d.selection;
       const initial=jointBest(m,pins);
       const picks=m.groups.map((g,i)=>g.choices[saved?.choices?.[i]]||initial?.[i]||g.sorted.find(r=>matchLock(r,pins.get(g.seed)))||g.sorted.find(r=>r.primary&&r.key===g.shown)||g.sorted[0]);
-      jointView={key,m,picks,rolls:saved?.rolls,open:-1,mc:null};
+      jointView={key,m,picks,rolls:saved?.rolls,open:-1,mc:null,initial,pinKey:JSON.stringify([...pins])};
       return jointView;
     }
     function jointSave(d){
@@ -1024,7 +1030,7 @@ function mount(readSave,iconImg){
     // conditional on that prefix, never silently treated as four idle bays.
     function drawWindows(m,picks,pins,rolls,rr,unit){
       const {j,groups}=m;
-      const bit=k=>k?1<<j.themes.findIndex(t=>t.key===k):0;
+      const bits=new Map(j.themes.map((x,i)=>[x.key,1<<i])),bit=k=>bits.get(k)||0;
       const index=picks.findIndex(r=>r?.floors.some(f=>f>=250));
       if(index<0)return {note:'没有高层至尊目标，建议保留碎片。'};
       const prefix=picks.slice(0,index);
@@ -1057,7 +1063,7 @@ function mount(readSave,iconImg){
         return mask&-mask;
       };
       const base=j.bays.map(b=>({now:bit(b.active),next:bit(b.next),seen:b.seen.reduce((s,t)=>s|bit(t),0),end:b.until}));
-      if(!j.enabled||!base.every(b=>b.next))return {title,note:'矿道未显示完整，请打开游戏地下通道后再规划。'};
+      if(!j.enabled||j.themes.length>30||!base.every(b=>b.next))return {title,note:'矿道未显示完整，请打开游戏地下通道后再规划。'};
       const send=(bays,b,r,at)=>{
         let busy=0,queue=0;
         for(const slot of bays)if(slot!==b){busy|=slot.now||slot.next;queue|=slot.next}
@@ -1127,7 +1133,9 @@ function mount(readSave,iconImg){
       const root=create('section',null,'mc-joint');
       const pins=selected?new Map():locks;
       const initiallyDisabled=save.disabled;
-      const presets=jointVariants(m,pins,jointBest(m,pins));
+      const pinKey=JSON.stringify([...pins]);
+      if(v.pinKey!==pinKey){v.initial=jointBest(m,pins);v.presets=null;v.pinKey=pinKey}
+      const presets=v.presets??=jointVariants(m,pins,v.initial);
       const sameDay=!!(d&&data&&(tomorrow?d.day>data.day&&data.left===0:d.day===data.day&&data.left>0));
       const lockOff=running||!!selected||!sameDay;
       const sentBefore=tomorrow?0:(data.perDay-data.left);
@@ -1175,7 +1183,7 @@ function mount(readSave,iconImg){
         }
         const bar=create('div',null,'jc-bar'),tools=create('div',null,'jc-tools');
         const repair=()=>{
-          const win=jointBest(m,pins);
+          const win=v.initial?.slice();
           if(!win){v.msg='当前锁定或时间限制下未找到完整组合。请调整锁队或重新规划。'}
           else{v.picks=win;v.msg='';v.open=-1}
           redraw();
@@ -1807,7 +1815,8 @@ function mount(readSave,iconImg){
         percent.textContent=data.searchStats?'候选验证':'';
       }
       if(data.progressOnly)return;
-      const modelKey=JSON.stringify(data,(k,v)=>k==='now'||k==='elapsedMs'?undefined:v);
+      const {daily,...rest}=data;
+      const modelKey=JSON.stringify([daily?.joint?.id,daily?.n,daily?.proof,daily&&!daily.joint?daily:null,rest],(k,v)=>k==='now'||k==='elapsedMs'?undefined:v);
       if(passive&&!force&&results.firstChild&&modelKey===results._key)return;
       results._key=modelKey;
       const savedLeft=module.querySelector('.mine-saved')?.scrollLeft;
@@ -1887,10 +1896,10 @@ function mount(readSave,iconImg){
           toggle.setAttribute('aria-expanded',String(next));
           if(trainer===who()){foldStates.set('mine-xray-fold',next);saveFoldStates();}
         };
-        const tripWrap=stepper('mine-xray-trips','透视趟数',scanTrips,5,50,running,n=>{
+        const tripWrap=stepper('mine-xray-trips','透视趟数',scanTrips,5,50,n=>{
           scanTrips=n;void prefs.set({[scanTripsKey]:n}).catch(()=>{});
         });
-        const depthWrap=stepper('mine-xray-depth','模拟层数',scanDepth,0,1000,running,n=>{
+        const depthWrap=stepper('mine-xray-depth','模拟层数',scanDepth,0,1000,n=>{
           scanDepth=n;void prefs.set({[scanDepthKey]:n}).catch(()=>{});
         });
         const more=create('button','其他物品','hub-other');more.type='button';more.id='mine-xray-other';more.setAttribute('aria-pressed',String(other));more.onclick=e=>{e.stopPropagation();e.preventDefault();other=!other;render(lastData)};
@@ -1991,7 +2000,7 @@ function mount(readSave,iconImg){
       if(ticket!==request||module.hidden||account!==who())return;
       if(response?.unchanged)return;
       stamp=response?.error?'':'ok';
-      if(options.passive&&!response?.progressOnly&&(touching||pressing||performance.now()-lastMotion<450)){stamp='';return}
+      if(!response?.progressOnly&&((op==='filter'||op==='status')&&document.activeElement?.closest('.mint-step')||options.passive&&(touching||pressing||performance.now()-lastMotion<450))){stamp='';return}
       render(response,!!options.passive);
     }
     stopButton.onclick=()=>void perform(lastData?.sampling&&!lastData.paused?'pause':'stop');

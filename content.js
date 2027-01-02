@@ -422,38 +422,18 @@
     try { localStorage.setItem(UI_POS_KEY, JSON.stringify(uiPos)); } catch (e) {}
   }
   function clampNum(v, a, b) { return Math.max(a, Math.min(b, v)); }
-  function placePanel(el, x, y) {
-    var r = el.getBoundingClientRect();
-    var w = r.width || 500;
-    var h = Math.min(r.height || 400, window.innerHeight - 12);
-    x = clampNum(x, 6, Math.max(6, window.innerWidth - w - 6));
-    y = clampNum(y, 6, Math.max(6, window.innerHeight - h - 6));
-    el.style.left = x + 'px';
-    el.style.top = y + 'px';
-    el.style.right = 'auto';
-    el.style.bottom = 'auto';
-    uiPos.panel = { x: x, y: y };
+  // Read layout once per gesture. Moving a side keeps the opposite edge fixed.
+  function panelBox(el,x,y,width,height,persist=false) {
+    const vw=innerWidth-12,vh=innerHeight-12;
+    const w=clampNum(width,Math.min(300,vw),vw),h=clampNum(height,Math.min(194,vh),vh);
+    x=clampNum(x,6,innerWidth-6-w);y=clampNum(y,6,innerHeight-6-h);
+    Object.assign(el.style,{left:x+'px',top:y+'px',right:'auto',bottom:'auto',width:w+'px',height:h+'px',maxHeight:'none'});
+    if(persist)Object.assign(uiPos,{panel:{x,y},panelW:w,panelH:h});
   }
-  function placePanelHeight(el, h) {
-    h = clampNum(h, 220, window.innerHeight - 16);
-    el.style.height = h + 'px';
-    el.style.maxHeight = 'none';
-    uiPos.panelH = h;
-  }
-  function placePanelSize(el, w, h) {
-    if (window.innerWidth <= 560) {
-      el.style.width = '';
-      placePanelHeight(el, h);
-      return;
-    }
-    var left = el.getBoundingClientRect().left || 0;
-    w = clampNum(w, 320, Math.max(320, window.innerWidth - left - 6));
-    h = clampNum(h, 220, window.innerHeight - 16);
-    el.style.width = w + 'px';
-    el.style.height = h + 'px';
-    el.style.maxHeight = 'none';
-    uiPos.panelW = w;
-    uiPos.panelH = h;
+  function restorePanel(el){
+    if(el.hidden||!(uiPos.panel||uiPos.panelW||uiPos.panelH))return;
+    const r=el.getBoundingClientRect(),p=uiPos.panel;
+    panelBox(el,p?.x??r.left,p?.y??r.top,uiPos.panelW||r.width,uiPos.panelH||r.height);
   }
   function placeHud(el, x, y) {
     var r = el.getBoundingClientRect();
@@ -550,122 +530,65 @@
       placeHudList();
     });
 
-    var head = panel.querySelector('.pcp-head');
-    var pStart = null;
-    head.addEventListener('pointerdown', function (e) {
-      if (e.button > 0 || e.target.closest('button')) return;
-      var r = panel.getBoundingClientRect();
-      pStart = { x: e.clientX, y: e.clientY, left: r.left, top: r.top, moved: false, thr: e.pointerType === 'touch' ? 9 : 4 };
-      try { head.setPointerCapture(e.pointerId); } catch (err) {}
-    });
-    head.addEventListener('pointermove', function (e) {
-      if (!pStart) return;
-      if (!pStart.moved && Math.abs(e.clientX - pStart.x) + Math.abs(e.clientY - pStart.y) < pStart.thr) return;
-      pStart.moved = true;
-      placePanel(panel, pStart.left + e.clientX - pStart.x, pStart.top + e.clientY - pStart.y);
-    });
-    function panelEnd() {
-      if (!pStart) return;
-      var moved = pStart.moved;
-      pStart = null;
-      if (moved) saveUiPos();
+    let drag,frame=0;
+    function renderGesture(){
+      frame=0;
+      const {kind,r,dx,dy}=drag;
+      let x=r.left,y=r.top,w=r.width,h=r.height;
+      if(kind==='move'){
+        x+=dx;
+        y=clampNum(y+dy,6,Math.max(6,innerHeight-200));
+        h=Math.min(h,innerHeight-y-6);
+      }else{
+        const min=Math.min(300,innerWidth-12);
+        if(kind==='left'){x=clampNum(x+dx,6,r.right-min);w=r.right-x}
+        if(kind==='right')w=Math.min(innerWidth-x-6,w+dx);
+        h=Math.min(innerHeight-y-6,h+dy);
+      }
+      panelBox(panel,x,y,w,h,true);
     }
-    head.addEventListener('pointerup', panelEnd);
-    head.addEventListener('pointercancel', function () { pStart = null; });
-    head.addEventListener('dblclick', function (e) {
-      if (e.target.closest('button')) return;
-      delete uiPos.panel;
-      panel.style.left = '';
-      panel.style.top = '';
-      panel.style.right = '';
-      panel.style.bottom = '';
-      saveUiPos();
-    });
-    var rsz = panel.querySelector('.pcp-resize');
-    var rzStart = null;
-    rsz.addEventListener('pointerdown', function (e) {
-      if (e.button > 0) return;
-      rzStart = { y: e.clientY, h: panel.getBoundingClientRect().height };
-      try { rsz.setPointerCapture(e.pointerId); } catch (err) {}
-      e.preventDefault();
-    });
-    rsz.addEventListener('pointermove', function (e) {
-      if (!rzStart) return;
-      placePanelHeight(panel, rzStart.h + e.clientY - rzStart.y);
-    });
-    function resizeEnd() {
-      if (!rzStart) return;
-      rzStart = null;
-      saveUiPos();
+    function bindGrip(selector,kind){
+      const el=panel.querySelector(selector);
+      el.addEventListener('pointerdown',e=>{
+        if(drag||e.button!==0||e.isPrimary===false||e.target.closest('button,a,input,select'))return;
+        drag={id:e.pointerId,x:e.clientX,y:e.clientY,r:panel.getBoundingClientRect(),kind,moved:false};
+        try{el.setPointerCapture(e.pointerId)}catch{}
+        if(kind!=='move')e.preventDefault();
+      });
+      el.addEventListener('dblclick',e=>{
+        if(e.target.closest('button,a'))return;
+        for(const k of ['panel','panelW','panelH'])delete uiPos[k];
+        for(const k of ['width','height','max-height','top','left','right','bottom'])panel.style.removeProperty(k);
+        saveUiPos();
+      });
     }
-    rsz.addEventListener('pointerup', resizeEnd);
-    rsz.addEventListener('pointercancel', function () { rzStart = null; });
-    rsz.addEventListener('dblclick', function () {
-      delete uiPos.panelH;
-      panel.style.height = '';
-      panel.style.maxHeight = '';
-      saveUiPos();
+    window.addEventListener('pointermove',e=>{
+      if(!drag||drag.id!==e.pointerId)return;
+      drag.dx=e.clientX-drag.x;drag.dy=e.clientY-drag.y;
+      if(!drag.moved&&Math.abs(drag.dx)+Math.abs(drag.dy)<(e.pointerType==='touch'?6:3))return;
+      drag.moved=true;
+      if(!frame)frame=requestAnimationFrame(renderGesture);
     });
-    var corner = panel.querySelector('.pcp-resize-xy');
-    var cStart = null;
-    corner.addEventListener('pointerdown', function (e) {
-      if (e.button > 0) return;
-      var r = panel.getBoundingClientRect();
-      cStart = { x: e.clientX, y: e.clientY, w: r.width, h: r.height };
-      try { corner.setPointerCapture(e.pointerId); } catch (err) {}
-      e.preventDefault();
-    });
-    corner.addEventListener('pointermove', function (e) {
-      if (!cStart) return;
-      placePanelSize(panel, cStart.w + e.clientX - cStart.x, cStart.h + e.clientY - cStart.y);
-    });
-    function cornerEnd() {
-      if (!cStart) return;
-      cStart = null;
-      saveUiPos();
+    function end(e){
+      if(!drag||e.pointerId!=null&&e.pointerId!==drag.id)return;
+      if(frame){cancelAnimationFrame(frame);renderGesture()}
+      if(drag.moved)saveUiPos();
+      drag=null;
     }
-    corner.addEventListener('pointerup', cornerEnd);
-    corner.addEventListener('pointercancel', function () { cStart = null; });
-    corner.addEventListener('dblclick', function () {
-      delete uiPos.panelW;
-      delete uiPos.panelH;
-      panel.style.width = '';
-      panel.style.height = '';
-      panel.style.maxHeight = '';
-      saveUiPos();
-    });
-    var xgrip = panel.querySelector('.pcp-resize-x');
-    var xStart = null;
-    xgrip.addEventListener('pointerdown', function (e) {
-      if (e.button > 0) return;
-      var r = panel.getBoundingClientRect();
-      xStart = { x: e.clientX, w: r.width, h: r.height };
-      try { xgrip.setPointerCapture(e.pointerId); } catch (err) {}
-      e.preventDefault();
-    });
-    xgrip.addEventListener('pointermove', function (e) {
-      if (!xStart) return;
-      placePanelSize(panel, xStart.w + e.clientX - xStart.x, xStart.h);
-    });
-    function xEnd() {
-      if (!xStart) return;
-      xStart = null;
-      saveUiPos();
-    }
-    xgrip.addEventListener('pointerup', xEnd);
-    xgrip.addEventListener('pointercancel', function () { xStart = null; });
-    xgrip.addEventListener('dblclick', function () {
-      delete uiPos.panelW;
-      panel.style.width = '';
-      saveUiPos();
-    });
-    window.addEventListener('resize', function () {
-      if (uiPos.hud) placeHud(hud, uiPos.hud.x, uiPos.hud.y);
-      applyHudOrient(hud);
-      placeHudList();
-      if (uiPos.panelW) placePanelSize(panel, uiPos.panelW, uiPos.panelH || 400);
-      else if (uiPos.panelH) placePanelHeight(panel, uiPos.panelH);
-      if (uiPos.panel && !panel.hidden) placePanel(panel, uiPos.panel.x, uiPos.panel.y);
+    for(const event of ['pointerup','pointercancel','lostpointercapture','blur'])window.addEventListener(event,end);
+    bindGrip('.pcp-head','move');
+    bindGrip('#pcp-resize','height');
+    bindGrip('#pcp-resize-xy','right');
+    bindGrip('#pcp-resize-left','left');
+    let resizeFrame=0;
+    window.addEventListener('resize',()=>{
+      if(resizeFrame)return;
+      resizeFrame=requestAnimationFrame(()=>{
+        resizeFrame=0;
+        if(uiPos.hud)placeHud(hud,uiPos.hud.x,uiPos.hud.y);
+        applyHudOrient(hud);placeHudList();
+        if(!drag)restorePanel(panel);
+      });
     });
   }
 
@@ -772,7 +695,7 @@
       globalThis.PCPGrowthPanel.html,globalThis.PCPFriends.html,globalThis.PCPMine.html,globalThis.PCPFamily.html,globalThis.PCPTrade.html,globalThis.PCPCasino.html,globalThis.PCPOfflineUI.html,
       '<div class="pcp-resize" id="pcp-resize" title="拖动调整面板高度，双击恢复默认"></div>',
       '<div class="pcp-resize-xy" id="pcp-resize-xy" title="拖动调整宽高，双击恢复默认"></div>',
-      '<div class="pcp-resize-x" id="pcp-resize-x" title="拖动调整宽度，双击恢复默认"></div>'
+      '<div class="pcp-resize-xy is-left" id="pcp-resize-left" title="拖动调整宽高，双击恢复默认"></div>'
     ].join('');
     document.body.appendChild(panel);
     hub=globalThis.PCPHub.mount(panel,readSave,iconImg);
@@ -1226,9 +1149,7 @@
       hub.profile();
       hub.updates();
       poll();
-      if (uiPos.panel) placePanel(panel, uiPos.panel.x, uiPos.panel.y);
-      if (uiPos.panelW) placePanelSize(panel, uiPos.panelW, uiPos.panelH || 400);
-      else if (uiPos.panelH) placePanelHeight(panel, uiPos.panelH);
+      restorePanel(panel);
       if (!summary?.ok || readSave() !== saveData) refreshSummary();
       if (panel.classList.contains('hub-at-home'))return;
       if (openTabs.dex && !dexState && !dexBusy) computeDex();
