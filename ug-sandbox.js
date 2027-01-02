@@ -921,11 +921,119 @@
       await play(original.filter(Boolean).map(j=>task(j.i,j.t,{start:1},j.p)),'fill');best=solve();
     }
     const path=(best?.path||original.filter(Boolean)).map(j=>j.a);
-    if(input.uncertain||n>draws.length){
-      const fill=[];
-      for(const j of original.filter(Boolean))for(const t of themes)fill.push(task(j.i,t,{start:j.a.start},j.p));
-      await play(fill,'fill');
+    const speed=mode==='speed';
+    const full=input.uncertain||n>draws.length;
+    // A reroll affects only the currently free bays. Never substitute an
+    // unobserved theme into the schedule or credit it to today's forecast.
+    const targets=[],fill=[],first=new Set([...shown,...input.refreshThemes||[]]);
+    for(const j of original.filter(Boolean)){
+      const i=j.i, live=i===0&&shown.length?shown:themes;
+      const possible=i===0&&shown.length?[...first]:themes;
+      const highest=trips[i].reduce((a,b)=>a.start>b.start?a:b);
+      if(full||speed)for(const t of live){
+        fill.push(task(i,t,{start:j.a.start},j.p));
+        if(speed||input.sprinters?.[i]){
+          if(speed)fill.push(task(i,t,highest,j.p));
+          const uids=input.sprinters?.[i];
+          if(uids){
+            const alt=task(i,t,speed?highest:options[i][0],j.p);
+            alt.a.uids=uids;
+            fill.push(alt);
+          }
+        }
+      }
+      // Keep alternatives that clear a deep drop even if another start
+      // shows more unreachable geodes. Test sparsely before widening.
+      const deep=trips[i].filter(o=>o.supremeFloors?.some(f=>f>=300));
+      const floors=[...new Set(deep.flatMap(o=>o.supremeFloors.filter(f=>f>=300)))].sort((a,b)=>b-a);
+      const starts=new Set();
+      if(i===0&&input.refreshThemes?.length)starts.add(options[i][0]);
+      for(const floor of floors){
+        const opts=deep.filter(o=>o.supremeFloors.includes(floor)).sort((a,b)=>b.supreme-a.supreme||b.start-a.start);
+        starts.add(opts[0]);
+        if(floor>=370){
+          for(const o of opts)if(o.start===50||o.start===100||o.start===150)starts.add(o);
+        }
+      }
+      for(const t of possible)for(const o of starts){
+        const pool=list(t);
+        const p=pool[0];
+        if(!p)continue;
+        const f=Math.max(...o.supremeFloors||[]);
+        const test=task(i,t,o,p);
+        fill.push(test);
+        if(f>=370)targets.push({test,f,o,pool});
+      }
     }
+    await play(fill,'fill');
+    const retry=[];
+    for(const {test,f,o,pool} of targets){
+      const r=actual.get(key(test.a));
+      if(r?.depth>=f||!input.verify&&r?.depth<f-48)continue;
+      // Select different trios, not just permutations of the same team.
+      const width=input.verify?6:2;
+      for(let j=1;j<=width&&j<pool.length;j++)retry.push(task(test.i,test.t,o,pool[j]));
+    }
+    await play(retry,'fill');
+    // When only a few floors are missing, vary the lead and retain
+    // alternatives with different attackers on the nearest starts.
+    const close=[];
+    for(let i=0;i<n;i++){
+      const near=table[i].filter(j=>j.r&&j.a.uids[0]===party[j.team.ids[0]].uid)
+        .map(j=>({j,f:Math.max(...(trips[i].find(o=>o.start===j.a.start)?.supremeFloors||[]))}))
+        .filter(({j,f})=>f>=380&&f>j.r.depth&&f-j.r.depth<=20)
+        .sort((a,b)=>(a.f-a.j.r.depth)-(b.f-b.j.r.depth));
+      const seen=new Set();
+      for(const {j,f} of near){
+        if(seen.size>=(input.verify?6:3))break;
+        if(seen.has(j.t)||table[i].some(k=>k.t===j.t&&k.r?.supremeFloors?.includes(f)))continue;
+        seen.add(j.t);
+        const pool=list(j.t);
+        for(const p of pool.slice(0,input.verify?22:10)){
+          close.push(task(i,j.t,j.a,p));
+          if(pool.indexOf(p)>=(input.verify?8:3))continue;
+          const [a,b,c]=p.team.ids;
+          for(const ids of [[b,a,c],[c,b,a]]){
+            close.push(task(i,j.t,j.a,{...p,team:{...p.team,ids}}));
+          }
+        }
+      }
+    }
+    await play(close,'fill');
+    // Spend the last probes where the short list actually approached a
+    // high target. A longer tail often contains an underpriced partner.
+    const tail=[];
+    for(let i=0;i<n;i++){
+      const best=new Map();
+      for(const j of table[i]){
+        const o=trips[i].find(x=>x.start===j.a.start);
+        for(const f of o?.supremeFloors||[]){
+          if(f<380||j.r.depth<f-9)continue;
+          if(!best.has(f)||best.get(f).r.depth<j.r.depth)best.set(f,j);
+        }
+      }
+      for(const [f,j] of best)if(j.r.depth<f){
+        for(const p of list(j.t))tail.push(task(i,j.t,j.a,p));
+      }
+    }
+    if(input.keep){
+      const {i,start,uids}=input.keep;
+      for(const t of themes){
+        const alt=task(i,t,{start},list(t)[0]);
+        alt.a.uids=uids;
+        tail.push(alt);
+      }
+    }
+    await play(tail,'fill');
+    // A genuinely successful deep trio needs a complete distribution
+    // before it can compete on an unknown draw. Only expand actual hits.
+    const cover=[];
+    if(full)for(let i=1;i<n;i++){
+      const hit=table[i].filter(j=>j.r?.supremeFloors?.some(f=>f>=370))
+        .sort((a,b)=>b.r.loot[4]-a.r.loot[4]||b.r.depth-a.r.depth)[0];
+      if(hit)for(const t of themes)cover.push(task(i,t,{start:hit.a.start},hit.p));
+    }
+    await play(cover,'fill');
     onProgress?.({phase:'solve',done:1,total:1});
     return {rows,path,grades:[...grades],tested:actual.size,teams:teams.length};
   }

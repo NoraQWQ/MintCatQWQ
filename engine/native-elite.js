@@ -461,6 +461,22 @@
   }
 
   let cached = null;
+  // Only the isolated simulator uses this snapshot. The game reads these two
+  // methods during each damage calculation, after the live UI has gone away.
+  function setEncounter(eng,opts){
+    const w=eng.ns.WorldBoss;
+    if(!w?.trio)return;
+    if(!eng.worldFns)eng.worldFns={trio:w.trio,trioHp:w.trioHp};
+    const trio=opts.mode==='world_boss'&&opts.tier&&opts.plates?.length===3?opts.plates:null;
+    const hp=trio&&Array.isArray(opts.hp)&&opts.hp.length===4&&opts.hp.every(n=>Number.isFinite(n)&&n>0)?opts.hp:null;
+    const key=JSON.stringify([trio,hp]);
+    if(key===eng.encounterKey)return;
+    eng.encounterKey=key;
+    w.trio=()=>trio;
+    w.trioHp=()=>hp||eng.worldFns.trioHp({});
+    eng.resetCaches();
+  }
+
   function getEngine(api, rules, raw) {
     if (!cached || cached.build !== rules.build || cached.src !== rules.src || cached.lang !== rules.lang) {
       const booted = api.boot(rules.src, rules.lang, Date.now(), { mutable: true });
@@ -557,7 +573,9 @@
       if (!nodes.length) throw Error('当前游戏没有该地区的联盟关卡。');
       return { id: reg, reg, foes: [...new Set(nodes.flatMap((x) => x.team?.map((v) => v[0]) || []))], tier, rank: tier, nodes, teamKey: 'league:' + reg, title: '联盟 · ' + tiers[tier] + (tier ? '' : '连战') };
     }
-    const [id, foe] = opts.mode === 'world_boss' ? [493, 493] : String(opts.boss).split(':').map(Number);
+    const world=opts.mode==='world_boss', plates=world&&tier?opts.plates||[]:[];
+    if(world&&tier&&![1,3].includes(plates.length)||plates.some(t=>!Object.hasOwn(ns.TYPES,t)))throw Error('请核对阿尔宙斯属性。');
+    const [id, foe] = world ? [493, plates.length===1 ? ns.FORMS.plateForm(plates[0])??493 : 493] : String(opts.boss).split(':').map(Number);
     const z = L.get(id);
     if (!z || !G.DEX[foe] || !Number.isInteger(tier) || !tiers[tier]) throw Error('本次游戏规则未识别该目标，请刷新后重选。');
     const chroma = tier === 6;
@@ -581,7 +599,7 @@
       ...(chroma ? { chroma: 2, shiny: true } : {}),
       ...(z.mega ? { where: ns.MegaRaid.PLACE } : {}),
     };
-    return { id, foes: [foe], tier, rank, zone, nodes: [node], teamKey: 'zone:' + id, title: G.DEX[foe].name + ' · ' + tiers[tier] + (chroma || !tier ? '捕捉战' : '') };
+    return { id, foes: plates.length===3?plates.map(t=>ns.FORMS.plateForm(t)??493):[foe], tier, rank, zone, nodes: [node], teamKey: 'zone:' + id, title: G.DEX[foe].name + ' · ' + tiers[tier] + (chroma || !tier ? '捕捉战' : '') };
   }
 
   function encounter(ns, save, t, team, seed, u=team.map(m=>m.uid)) {
@@ -640,7 +658,7 @@
   }
 
   function candidates(ns, save, t, pool, old) {
-    const { Game: G, Adventure: A, EliteTeam: E, CONFIG: C } = ns;
+    const { Game: G, Adventure: A, EliteTeam: E, FightSearch: F, CONFIG: C } = ns;
     const candState = {
       ...save,
       mons: pool,
@@ -649,9 +667,10 @@
     return G.sandbox(candState, () => {
       const legal = t.zone ? new Set((G.S.eventTeams[t.teamKey] = pool.map((x) => x.uid), G.zoneTeam(t.id)).map(String)) : null;
       const list = pool.filter((m) => !legal || legal.has(key(m)));
-      const subset = t.zone && E.has(t.foes[0], !t.rank) && E.has(t.foes[0], false) && list.length > 140 ? E.near(list, t.foes[0], t.rank, 108) : list;
+      const arena = F && t.zone ? ns.FightSim.arena({zone:t.id,foe:t.zone.foe,elite:t.rank,chroma:!!t.zone.chroma}) : null;
+      const subset = F ? F.thin(list,t.rank,!t.rank) : t.zone && E.has(t.foes[0], !t.rank) && E.has(t.foes[0], false) && list.length > 140 ? E.near(list, t.foes[0], t.rank, 108) : list;
       const foeObjs = t.foes.map((foe) => ({ id: foe, level: C.MAX_LEVEL, boss: !!t.zone, ...(t.rank ? { rank: t.rank, elite: t.rank } : {}) }));
-      const hasWorth = t.foes.map((foe) => !!(t.zone && E.has(foe, !t.rank)));
+      const hasWorth = t.foes.map((foe) => !!(t.zone && E?.has(foe, !t.rank)));
       const ranked = subset.map((m) => {
         let w = 0;
         let alt = 0;
@@ -662,7 +681,8 @@
           alt += v;
           w += hasWorth[fi] ? E.worth(m, foe, t.rank) : v;
         }
-        return { m, w: w / t.foes.length, alt: alt / t.foes.length };
+        const value=arena?F.worth(arena,m):NaN;
+        return { m, w:Number.isFinite(value)?value:w/t.foes.length, alt:alt/t.foes.length };
       }).filter((x) => Number.isFinite(x.w) && Number.isFinite(x.alt)).sort((a, b) => b.w - a.w);
       const max = C.TEAM_SIZE || 6;
       const seen = new Set();
@@ -675,9 +695,22 @@
           teams.push(team);
         }
       };
+      function selectTeam(rows){
+        if(!F)return E.team(rows,max,!t.rank).map(x=>x.m);
+        const sorted=rows.slice().sort((a,b)=>b.w-a.w);
+        const legal=F.rules(sorted,!t.rank,t.rank?C.ELITE.LEGENDS||Infinity:Infinity,[]);
+        const chosen=[];
+        for(let i=0;i<sorted.length&&chosen.length<max;i++)if(legal(chosen,i))chosen.push(i);
+        return chosen.map(i=>sorted[i].m);
+      }
+      if(arena){
+        const cap=t.rank?C.ELITE.LEGENDS||Infinity:Infinity;
+        const match=F.run(F.search({arena,mons:list,size:max,free:!t.rank,tier:t.rank,cap,effort:0.35,ms:500}));
+        if(match?.team?.length)add(match.team);
+      }
       function build(fn) {
         const ranked2 = ranked.map((x, i) => ({ m: x.m, w: fn(x, i) }));
-        return E.team(ranked2, max, !t.rank).map((x) => x.m);
+        return selectTeam(ranked2);
       }
       const base = build((x) => x.w);
       add(base);
@@ -706,7 +739,7 @@
       for (const ids of past) {
         if (ids?.length) {
           const sub = ids.map((k) => byKey.get(String(k))).filter(Boolean);
-          if (sub.length === base.length && E.team(sub.map((m) => ({ m, w: 1 })), max, !t.rank).length === sub.length) add(sub);
+          if (sub.length === base.length && selectTeam(sub.map((m) => ({ m, w: 1 }))).length === sub.length) add(sub);
         }
       }
       for (const m of base) add(build((x) => x.w - (key(x.m) === key(m) ? 1e4 : 0)));
@@ -737,7 +770,7 @@
         rooms: L.leagueMembers(x.key).length,
       })).filter((x) => x.rooms),
       typeNames: Object.fromEntries(keys.map((k, i) => [k, labels[i]])),
-      tasteNames: { atk: '辣', def: '酸', spa: '涩', spd: '苦', spe: '甜' },
+      tasteNames: { ...(C.BLOC_BOSS.MULTI ? {[C.BLOC_BOSS.MULTI.TASTE]:'多彩 · 周末'} : {}), atk: '辣', def: '酸', spa: '涩', spd: '苦', spe: '甜' },
       blocNames: Object.fromEntries(C.BLOC_BOSS.BOSSES.filter((id) => G.DEX[id]).map((id) => [id, G.DEX[id].name])),
     };
   }
@@ -839,8 +872,9 @@
     const ns = eng.ns;
     const G = ns.Game;
     if (opts.mode === 'catalog') return { done: true, result: catalog(ns, rules.build) };
+    setEncounter(eng,opts);
     const s = eng.save;
-    if (!['candy', 'bloc'].includes(opts.mode) && opts.towerSubMode !== 'climb' && ![100, 300, 1000].includes(opts.runs) || !ns.EliteTeam?.team || !ns.Adventure?.step) {
+    if (!['candy', 'bloc'].includes(opts.mode) && opts.towerSubMode !== 'climb' && ![100, 300, 1000].includes(opts.runs) || (!ns.FightSearch?.rules && !ns.EliteTeam?.team) || !ns.Adventure?.step) {
       throw Error('游戏战斗接口或场数不符合预期。');
     }
     const { map, pool } = buildPool(eng, input.keys);
@@ -854,7 +888,8 @@
       const totalRuns = single ? opts.runs : climb ? 80 : 100;
       const floor = single ? opts.towerFloor : 1;
       const limit = candy ? 120 : climb ? opts.towerMaxFloor : floor;
-      const title = bloc ? '宝可方块 · ' + G.DEX[opts.blocBossId].name : candy ? '糖果工厂' : climb ? '对战塔 · 全盒接力' : '对战塔 · F' + floor;
+      const tasteMap = { ...(cfg.BLOC_BOSS.MULTI ? { [cfg.BLOC_BOSS.MULTI.TASTE]: '多彩 · 周末' } : {}), atk: '辣', def: '酸', spa: '涩', spd: '苦', spe: '甜' };
+      const title = bloc ? '宝可方块 · ' + G.DEX[opts.blocBossId].name + (tasteMap[opts.blocTaste] ? ' · ' + tasteMap[opts.blocTaste] : '') : candy ? '糖果工厂' : climb ? '对战塔 · 全盒接力' : '对战塔 · F' + floor;
       progress({ tier: title, i: 0, n: totalRuns, total: 1, part: 1 });
       let node = null;
       const choices = G.sandbox(makeBattleState(s, pool, [], [], null, null), () => {
@@ -1027,6 +1062,7 @@
   function evalSlice(api, rules, raw, input, job, startIdx, endIdx, onDelta = () => {}) {
     const opts = input.options;
     const eng = getEngine(api, rules, raw);
+    setEncounter(eng,opts);
     const ns = eng.ns;
     const s = eng.save;
     const team = resolveTeamSpec(buildPool(eng,input.keys),job);
@@ -1075,6 +1111,7 @@
   function finish(api, rules, raw, input, job, slices) {
     const opts = input.options;
     const eng = getEngine(api, rules, raw);
+    setEncounter(eng,opts);
     const ns = eng.ns;
     const s = eng.save;
     const roster=buildPool(eng,input.keys),{index,map,pool}=roster;

@@ -1,6 +1,6 @@
 /* Load only extension-owned rules. Never fall back to the game's site or its cache. */
 (()=>{
-  const build='b24eef4629';
+  const build='f69a4c4cb9';
   let data,lang;
   function language(){
     return lang??=unpack('lang').catch(e=>{lang=null;throw e});

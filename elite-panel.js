@@ -111,13 +111,24 @@
         $('tier').innerHTML=buttons.map(([n,label])=>'<button type="button" data-tier="'+n+'" aria-pressed="'+(tier===n)+'">'+label+'</button>').join('');
         return;
       }
-      const maximum = mode() === 'league_elite' ? 5 : chosen?.chroma ? 6 : 5;
+      const maximum = mode() === 'world_boss' ? 6 : mode() === 'league_elite' ? 5 : chosen?.chroma ? 6 : 5;
       tier=Math.min(tier,maximum);
       $('tier').innerHTML = Array.from({length:maximum+1}, (_, index) => {
         const n = index;
         return '<button type="button" data-tier="' + n + '" aria-pressed="' + (tier === n) + '">' +
           (n === 6 ? '异色 ★' : ['普通','I','II','III','IV','V'][index]) + '</button>';
       }).join('');
+      syncWorldPlates();
+    }
+    function syncWorldPlates() {
+      if (mode() !== 'world_boss') return;
+      const off = !tier;
+      for (let i = 0; i < 3; i++) {
+        const sel = $('plate' + i);
+        if (!sel) continue;
+        sel.disabled = off;
+        sel.classList.toggle('el-plate-off', off);
+      }
     }
     function fields(keep = false) {
       $('style').hidden=!['league_elite','legend_elite','world_boss','mega_raid'].includes(mode());
@@ -144,7 +155,14 @@
           break;
         }
         case 'world_boss':
-          help = list.hasArceusBattle ? '阿尔宙斯 · Lv.100 正式战 · 6 人队伍' : '本地引擎暂无阿尔宙斯正式战。';
+          if(list.hasArceusBattle){
+            const wb=box?.world, cycle=wb?.types||[];
+            const options=[['','未指定'],...types];
+            inputs=[0,1,2].map(i=>select('plate'+i,'阿尔宙斯属性 '+(i+1),options,
+              keep&&$('plate'+i)?prev('plate'+i):cycle[i]||(!i?wb?.type:'')||'')).join('');
+            help='阿尔宙斯 · 普通捕捉用一般形态。精英和异色按所选属性模拟，可选 1 或 3 项。'+
+              (cycle.length?'本期三属性已读取，战斗中随机切换。':wb?.type?'本期属性已读取。':'未读到本期属性，请按游戏核对。');
+          }else help='本地引擎暂无阿尔宙斯正式战。';
           break;
         case 'candy':
           inputs = select('type','糖果属性',[['','选择属性'], ...types],prev('type') || box?.candyType);
@@ -176,7 +194,7 @@
       }
       $('fields').innerHTML = inputs;
       if ($('boss')) filterBosses(oldBoss);
-      else if (mode() === 'league_elite') tiers();
+      else if (mode() === 'league_elite'||mode()==='world_boss') tiers();
       $('runs').hidden = !!fixed;
       $('fixed').textContent = fixed ? '固定 ' + fixed + ' 场' : '';
       $('hint').textContent = help;
@@ -184,20 +202,27 @@
     }
 
     async function daily(kind,store){
-      if(!['candy','bloc'].includes(kind)||!store)return;
+      if(!['candy','bloc','world_boss'].includes(kind)||!store)return;
       const d=await root.PCPMine?.dailyBoss?.(kind);
-      if(kind==='candy')store.candyType=d?.type||'';
-      else{store.blocBossId=d?.boss||0;store.blocTaste=d?.taste||''}
+      if(kind==='world_boss')store.world=d?.types?d:{types:[]};
+      else if(kind==='candy')store.candyType=d?.type||'';
+      else{
+        const last=readSave()?.bloc?.last;
+        const day=d?.day||new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(Date.now());
+        const played=last?.day===day;
+        store.blocBossId=d?.boss||(played?last.boss:0);
+        store.blocTaste=d?.taste||(played?last.taste:'');
+      }
       store.dailyKey=d?.day||'';
     }
     async function refreshDay(){
       const ticket=++dailyTicket,kind=mode(),current=box;
-      if(!['candy','bloc'].includes(kind)||!current||busy)return;
+      if(!['candy','bloc','world_boss'].includes(kind)||!current||busy)return;
       $('hint').textContent='正在核对游戏当天的活动…';
       const copy={};
       await daily(kind,copy);
       if(ticket!==dailyTicket||kind!==mode()||current!==box||busy)return;
-      const changed=copy.dailyKey!==box.dailyKey||copy.candyType!==box.candyType&&kind==='candy'||
+      const changed=kind==='world_boss'&&JSON.stringify(copy.world)!==JSON.stringify(box.world)||copy.dailyKey!==box.dailyKey||copy.candyType!==box.candyType&&kind==='candy'||
         kind==='bloc'&&(copy.blocBossId!==box.blocBossId||copy.blocTaste!==box.blocTaste);
       Object.assign(box,copy);fields(!changed);
       if(changed)forgetResult();
@@ -219,7 +244,12 @@
           }
         case 'league_elite':
           return value('region') && {...base, region:value('region'), tier};
-        case 'world_boss': return catalog?.hasArceusBattle && base;
+        case 'world_boss': {
+          const plates=tier?[0,1,2].map(i=>value('plate'+i)).filter(Boolean):[];
+          if(tier&&![1,3].includes(plates.length))return null;
+          const hp=JSON.stringify(plates)===JSON.stringify(box?.world?.types)?box.world.hp:null;
+          return catalog?.hasArceusBattle&&{...base,tier,plates,hp};
+        }
         case 'candy': return value('type') && {mode:'candy', candyType:value('type')};
         case 'bloc': return value('bloc') && value('taste') && {mode:'bloc', blocBossId:Number(value('bloc')), blocTaste:value('taste')};
         case 'tower':
@@ -249,7 +279,11 @@
       $('refresh').disabled = busy || !catalog;
       $('reload').disabled = busy;
       $('stop').hidden = !busy;
-      $('run').disabled = busy || !catalog || !target();
+      const req = catalog ? target() : null;
+      $('run').disabled = busy || !catalog || !req;
+      if (!busy && catalog && mode() === 'world_boss' && tier > 0 && !req) {
+        status('阿尔宙斯精英或异色战请选择 1 个或 3 个属性。', true);
+      }
     }
     function changed() {
       forgetResult();
@@ -901,7 +935,7 @@
         await daily(mode(),snapshot);
         if (!fresh()) return;
         if (!data?.legendBosses || !Array.isArray(data.legendBosses)) throw Error('本地引擎列表格式已变化，请重载。');
-        const dailyChanged = mode() === 'candy' ? box?.candyType !== snapshot?.candyType :
+        const dailyChanged = mode()==='world_boss' ? JSON.stringify(box?.world)!==JSON.stringify(snapshot?.world) : mode() === 'candy' ? box?.candyType !== snapshot?.candyType :
           mode() === 'bloc' && (box?.blocBossId !== snapshot?.blocBossId || box?.blocTaste !== snapshot?.blocTaste);
         catalog = data;
         box = snapshot;

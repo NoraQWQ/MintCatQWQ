@@ -34,7 +34,7 @@
   }
   const standalone=location.protocol==='chrome-extension:';
   const sites=globalThis.PCPCommon?.ORIGINS||new Set(['https://pokecatch-online.app','https://pokecatch-online.netlify.app','https://pokecatch-online.pages.dev']);
-  const EMBEDDED_BUILD=globalThis.PCPLocal?.build||'b24eef4629';
+  const EMBEDDED_BUILD=globalThis.PCPLocal?.build||'f69a4c4cb9';
   const bundled=async()=>chrome.runtime.scriptEngine
     ?({src:'',lang:'',build:EMBEDDED_BUILD,live:false})
     :({...await PCPLocal.rules(),build:EMBEDDED_BUILD,live:false});

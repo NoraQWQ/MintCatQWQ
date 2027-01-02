@@ -1155,6 +1155,35 @@
             chance: 5, windows: windowsFor(fakeRotom), done: false, locked: false
           });
         });
+        var fete200 = null;
+        try {
+          var FE = ns.Fete, nowMs = Date.now();
+          if (FE && typeof FE.open === 'function' && FE.open(nowMs)) {
+            var fRegs = (typeof FE.regions === 'function' ? FE.regions() : []).map(function (r) {
+              var rk = r.key, st = FE.state(rk), g = FE.got ? FE.got(rk) : null;
+              var ranked = (typeof FE.pool === 'function' ? FE.pool(rk) : []).map(function (id) {
+                return [G.fixedRoll('fete200', rk + ':' + id), id];
+              }).sort(function (a, b) { return a[0] - b[0]; }).map(function (x) { return x[1]; });
+              var tierList = (ns.Tower && typeof ns.Tower.firstTier === 'function' ? ns.Tower.firstTier(ranked) : null) || ranked;
+              var drawId = FE.draw ? FE.draw(rk) : (tierList[0] || null);
+              var next = tierList.filter(function (id) { return id !== drawId; }).slice(0, 2).map(function (id) {
+                return { id: id, name: zh(id) };
+              });
+              return {
+                region: rk,
+                regionName: REGION_ZH[rk] || r.name || rk,
+                state: st,
+                got: g && g.id ? { id: g.id, name: zh(g.id) } : null,
+                draw: drawId ? { id: drawId, name: zh(drawId) } : null,
+                next: next
+              };
+            }).filter(function (x) { return x.state !== 'hidden'; });
+            if (fRegs.length) {
+              fete200 = { open: true, msLeft: Number(FE.msLeft ? FE.msLeft(nowMs) : 0) || 0, regions: fRegs };
+            }
+          }
+        } catch (e) {}
+        out.fete200 = fete200;
         out.statics = statics;
         out.extras = extras;
         out.ok = true;

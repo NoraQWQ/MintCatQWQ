@@ -142,12 +142,18 @@ function pair(e){
           }
         }
         if(op==='dailyBoss'){
+          if(m.mode==='world_boss'){
+            const w=NS.WorldBoss, state=w?.state?.(), trio=w?.trio?.(state);
+            port.postMessage({id,data:{day:String(state?.n||0),types:trio||[],type:state?.second?.type||'',hp:trio?w.trioHp?.(state):null}});
+            return;
+          }
           const a=m.mode==='bloc'?NS.BlocBoss:NS.CandyRun;
-          if(!a||a.isLocal?.())throw Error('请手动选择今日目标');
+          if(!a)throw Error('请手动选择今日目标');
           const current=()=>{const d=a.today?.();return d&&(!a.dayKey||d.day===a.dayKey())?d:null};
-          if(!current())await a.loadDay?.();
-          const d=current();
-          if(!d)throw Error('今日目标未就绪');
+          if(!current()&&!a.isLocal?.())try{await a.loadDay?.()}catch{}
+          const last=m.mode==='bloc'&&NS.Game.S.bloc?.last;
+          const d=current()||(last&&last.day===a.dayKey?.()?last:null);
+          if(!d){port.postMessage({id,data:{day:String(a.dayKey?.()||'')}});return}
           port.postMessage({id,data:{day:String(d.day),type:String(d.type||''),boss:Number(d.boss)||0,taste:String(d.taste||'')}});
           return;
         }
@@ -155,14 +161,20 @@ function pair(e){
         const scanDepth=clampScan(m.scanDepth);
         const quality=[-1,0,1,2,3,4].includes(m.quality)?m.quality:4;
         const type=[...new Set(String(m.type||'').split(',').filter(x=>Object.hasOwn(NS.TYPES||{},x)))].sort().join(',');
-        const until=null,verify=m.verify==='sample'?'sample':'off';
+        const speed=m.goal==='supreme'&&m.strategy==='speed';
+        const until=null,verify=!speed&&m.verify==='sample'?'sample':'off';
         // Display length does not change the roster, today's quota or a completed plan.
         const scanTrips=Number.isInteger(m.scanTrips)&&m.scanTrips>=5&&m.scanTrips<=50?m.scanTrips:10;
-        const mode=m.strategy==='points'?'points':'price',mu=mode==='price'&&m.mu===true;
+        const cutoff=speed&&/^([01]\d|2[0-3]):[0-5]\d$/.test(m.cutoff)?m.cutoff:'23:00';
+        const mode=speed?'speed':m.strategy==='points'?'points':'price',mu=mode==='price'&&m.mu===true;
         const weights=[2000,100,100,0,0,0].map((x,k)=>Number.isInteger(m.weights?.[k])?Math.max(0,Math.min(99999,m.weights[k])):x);
         const scope={scanDepth,scanTrips,quality,type,until,verify,mode,mu,weights,autoPause:m.autoPause!==false,stamp:JSON.stringify([quality,type,scanDepth,until,verify,mode,mu,weights])};
         scope.goal=m.goal==='supreme'?'supreme':quality===-1&&!type?'balanced':'pick';scope.stamp+=scope.goal;
+        if(speed){scope.cutoff=cutoff;scope.stamp+=cutoff}
         if(op==='daily'&&ugOpen()){
+          if(m.keep&&scope.goal==='supreme'){
+            scope.keep=m.keep;scope.verify='off';
+          }
           void startSearch(op,{...scope,tomorrow:m.tomorrow===true});
         }
         data=snapshot(typeof day==='string'?day:'',scope,m.force!==false||op!=='status');
@@ -238,6 +250,53 @@ window.addEventListener('message',pair);
       if (slot?.res) { try { prog = NS.Underground.progress(slot); } catch {} }
       return { bay: b, slot, prog, next: redraw ? null : key };
     });
+  }
+  // Price a single manual draw, without calling the game's mutating reroll.
+  // Equal sets of earlier draws have identical exclusion rules downstream.
+  function refreshOdds(st){
+    const keys=st.C.THEMES.map(t=>t.key),bays=ugBays(st);
+    const idle=bays.filter(b=>!b.slot),busy=bays.filter(b=>b.slot);
+    const enabled=Number(st.C.THEME_REROLL)>0&&typeof NS.Underground.rerollThemes==='function';
+    const fresh=st.U.day!==st.day;
+    const cost=enabled?st.C.THEME_REROLL*(1+(fresh?0:+st.U.rr||0)):0;
+    const balance=Number(NS.Underground.shards?.()??NS.Game.S.items?.['event-shard'])||0;
+    const out={enabled,cost,balance,possible:[],bays:[],ready:false};
+    if(!enabled||!idle.length||idle.some(b=>!b.next)||keys.length>30)return out;
+    const bit=t=>keys.includes(t)?1<<keys.indexOf(t):0;
+    const mask=list=>list.reduce((a,t)=>a|bit(t),0);
+    const active=mask(busy.map(b=>b.slot.theme)),queued=mask(busy.map(b=>b.next));
+    const old=mask(idle.map(b=>b.next)),all=(1<<keys.length)-1;
+    let states=new Map([[0,1]]);
+    for(const b of idle){
+      const after=new Map(),probs=keys.map(()=>0);
+      const seen=mask(st.U.seen?.[b.bay]||[]);
+      for(const [drawn,p] of states){
+        const bans=[bit(b.next),active|drawn,old,seen,queued];
+        let choices=0;
+        while(!choices){choices=all&~bans.reduce((a,v)=>a|v,0);bans.pop()}
+        const share=p/keys.filter((_,i)=>choices&(1<<i)).length;
+        for(let i=0;i<keys.length;i++)if(choices&(1<<i)){
+          probs[i]+=share;
+          const next=drawn|(1<<i);
+          after.set(next,(after.get(next)||0)+share);
+        }
+      }
+      states=after;
+      const options=keys.flatMap((key,i)=>probs[i]?[{key,name:labelTheme(key),p:probs[i]}]:[]).sort((a,b)=>b.p-a.p);
+      out.bays.push({bay:b.bay,options});
+    }
+    out.possible=[...new Set(out.bays.flatMap(b=>b.options.map(x=>x.key)))];
+    out.chances=out.possible.map(key=>({key,name:labelTheme(key),p:[...states].reduce((a,[draw,p])=>a+((draw&bit(key))?p:0),0)})).sort((a,b)=>b.p-a.p);
+    out.ready=true;
+    return out;
+  }
+  // The user enters device-local wall time. Choose its occurrence in the
+  // selected game day (the reset is not necessarily at local midnight).
+  function dispatchLimit(reset,hhmm){
+    const d=new Date(reset-1),[h,m]=hhmm.split(':').map(Number);
+    d.setHours(h,m,0,0);
+    if(+d>=reset)d.setDate(d.getDate()-1);
+    return Math.min(reset,+d);
   }
   // What the game's loot draws from now, as Underground's own pool: items of opened regions, fossils (a region's after
   // its League only once its family is in your Pokédex), plates while Arceus is out and not had yet, the Supreme Geode
@@ -364,7 +423,7 @@ window.addEventListener('message',pair);
     const active=(under.slots||[]).filter(Boolean).map(slot=>JSON.stringify([
       ugSlotId(slot)??[slot.bay,slot.start,slot.team],!!slot.recalled
     ])).sort();
-    return JSON.stringify([trainerKey(),under.n??0,active]);
+    return JSON.stringify([trainerKey(),under.n??0,active,under.next,under.rr]);
   }
   function stopSearch(job){
     job.stop=true;
@@ -391,7 +450,7 @@ window.addEventListener('message',pair);
       lastSnapKey='';
     }catch(err){
       if(ugJob!==job)return;
-      notice=err.message==='stale'?'队伍已派遣、召回或收回，请重新规划。':'无法生成暂停方案，请重新验证。';
+      notice=err.message==='stale'?'队伍或矿道已变，请重新规划。':'无法生成暂停方案，请重新验证。';
       stopSearch(job);
     }
   }
@@ -1480,7 +1539,7 @@ window.addEventListener('message',pair);
 
   function dayKey(st,scope,dispatchOnly=false){
     if(!st)return '';
-    return JSON.stringify([trainerKey(),st.day,st.left,st.U.n,st.best,st.starts,st.U.next,st.U.plates,st.used,ugMegaOpen(),
+    return JSON.stringify([trainerKey(),st.day,st.left,st.U.n,st.best,st.starts,st.U.next,st.U.rr,st.U.plates,st.used,ugMegaOpen(),
       scope.stamp,scope.goal,st.U.geodes,st.U.opened,st.slots.map(s=>[s.bay,s.id,s.theme,s.end,s.recalled]),
       dispatchOnly?null:shinyDexSig(),
       dispatchOnly?null:ugPool(st,false).map(({mon:m})=>[m.uid,m.id,m.level,m.rank,m.shiny,m.sb,m.ivs,m.taste,m.ban,m.bonus])]);
@@ -1742,7 +1801,8 @@ window.addEventListener('message',pair);
     const finish=Math.max(now,...returns.map(r=>r.at));
     let beam=[{bays,worlds:dayWorlds(all,bays),mask:0n,time:now,steps:[],power:0,loot:dayZero(),other:0,productive:0,pairs:0,shards:0,sure:0,legendMin:0,useful:0,missed:0,uncertain:0,idle:0,finish}],cut=false;
     const timed=ctx.until!=null;
-    const compare=ctx.coverage?coverageCmp:timed?timedCmp:(a,b)=>routeCmp(a,b,goal);
+    const length=x=>x.steps?.length??(x.parent.steps.length+1);
+    const compare=ctx.speed?(a,b)=>length(b)-length(a)||routeCmp(a,b,goal):ctx.coverage?coverageCmp:timed?timedCmp:(a,b)=>routeCmp(a,b,goal);
     const ref=ctx.reference?.steps;
     const reserve=new Map();
     if(ref)for(const [i,s] of ref.entries()){
@@ -1843,7 +1903,9 @@ window.addEventListener('message',pair);
       for(const node of beam){
         if(job.stop)throw Error('stopped');
         const choices=[];
+        const earliest=ctx.speed?Math.max(node.time,Math.min(...node.bays.map(b=>b.ready))):Infinity;
         for(const b of node.bays){
+          if(b.ready>earliest)continue;
           if(ctx.path&&b.bay!==ctx.path[i].bay)continue;
           if(ctx.pin&&(i<ctx.pin.index&&b.bay===ctx.pin.bay||i===ctx.pin.index&&b.bay!==ctx.pin.bay))continue;
           if(protect&&b.bay!==protect.bay||reserve.get(b.bay)>i)continue;
@@ -1873,7 +1935,7 @@ window.addEventListener('message',pair);
               // For a clock limit reserve enough time for the slowest
               // possible draw. A failed first floor cannot fill a slot.
               if(samples.some(x=>!Number.isFinite(x.duration)||x.duration<=0||x.depth<(x.pick?.start??entry.start)))continue;
-              const duration=timed?Math.max(...samples.map(x=>x.duration)):Math.ceil(mean(x=>x.duration)-1e-6);
+              const duration=timed||ctx.speed?Math.max(...samples.map(x=>x.duration)):Math.ceil(mean(x=>x.duration)-1e-6);
               rows.push({entry,loot,duration,power:mean(x=>x.pick?.team.power??entry.team.power??0),depth:Math.round(mean(x=>x.depth)),
                 shards:mean(x=>x.shards||0),
                 other:mean(x=>x.other||0),productive:mean(x=>Number(x.loot.slice(0,5).some(Boolean))),
@@ -2377,9 +2439,12 @@ window.addEventListener('message',pair);
     const free=initial.filter(b=>!b.slot&&b.next&&allowed.includes(b.next));
     const visible=initial.some(b=>!b.next||b.slot)?allowed:free.map(b=>b.next);
     const tunnelsFor=i=>i===0?visible:allowed;
-    const now=clock(),deadline=st.deadline??NS.Underground.dayEnds(now);
+    const now=clock(),reset=st.deadline??NS.Underground.dayEnds(now),speed=job.scope.mode==='speed';
+    const deadline=speed?dispatchLimit(reset,job.scope.cutoff):reset;
+    if(speed&&deadline<=now)throw Error('已过本游戏日的出发截止时间，请调整速通时间。');
+    const refresh=refreshOdds(st);
     const count=visible.length&&(!timed||until>now)?Math.min(10,st.left,Math.floor(pool.length/3),Math.floor((pool.length-job.loans.length)/2)):0;
-    const {baseRunN:base,trips}=ugXray(st,scanDepth,count),ctx={st,goal,all,allowed,base,deadline,harvest:true};
+    const {baseRunN:base,trips}=ugXray(st,scanDepth,count),ctx={st,goal,all,allowed,base,deadline,speed,harvest:true};
     // Changing only the cutoff must not discard an earlier feasible plan.
     // Keep this data in the game tab only, scoped to the exact roster and day.
     const lootPool=ugLootPool();
@@ -2390,8 +2455,13 @@ window.addEventListener('message',pair);
     const ranked=trips.slice(0,count).map(t=>t.byStart.map(x=>({...x,score:startScore(x,goal)}))
       .sort((a,b)=>dayCmp(a.score,b.score)||(a.supremeFloors.at(-1)||0)-(b.supremeFloors.at(-1)||0)||b.start-a.start));
     const byUid=new Map(pool.map((p,i)=>[p.mon.uid,{p,bit:1n<<BigInt(i)}]));
+    const keep=job.scope.keep;
+    if(keep){
+      const {uids,i,start,key}=keep;
+      if(!Number.isInteger(i)||i<1||i>=count||keep.seed!==base+i||!st.starts.includes(start)||!all.includes(key)||!Array.isArray(uids)||uids.length!==3||uids.some(k=>!byUid.has(k))||!ugCanGo(uids.map(k=>byUid.get(k).p)))throw Error('keep');
+    }
     const deep=job.scope.goal==='supreme'?ranked.map((list,i)=>({
-      i,keys:tunnelsFor(i),rows:new Map(),starts:list.filter(x=>x.supremeFloors.some(f=>f>=DEEP_SUPREME))
+      i,keys:i?tunnelsFor(i):[...new Set([...visible,...refresh.possible])],rows:new Map(),starts:list.filter(x=>x.supremeFloors.some(f=>f>=DEEP_SUPREME))
     })).filter(t=>t.starts.length):[];
     if(deep.length)job.deep={base,sent:st.sent,byUid,routes:new Map()};
     let anchor=clock(),best=null,timeSaved=0;
@@ -2428,11 +2498,26 @@ window.addEventListener('message',pair);
       const party=ps.map(p=>({uid:p.mon.uid,power:p.power,fit:p.fit}));
       const identity=JSON.stringify([trainerKey(),st.day,initialMega,initialDex,NS.Game.S.adv?.badges,NS.Game.S.adv?.unlocked,NS.Game.S.adv?.chapter,NS.Game.S.link,lootPool,job.level]);
       if(reuse.key!==identity)reuse={key:identity,samples:new Map()};
-      const traits=new Map(ps.map(({mon:m,stats})=>[m.uid,[m.id,m.shiny,m.rank,m.level,m.xp,m.taste,m.ban,m.sb,m.ivs,m.lent,stats]]));
+      // Disjoint shorter alternatives for a tight departure window. Keep the
+      // pricing pool small and include reserve members in cache invalidation.
+      const reserve=[],sprinters=[];
+      if(speed||count>1){
+        let trio=[];
+        const candidates=rated.filter(p=>!ps.includes(p));
+        for(const p of speed?candidates.reverse():candidates){
+          if(p.mon.lent||p.mon.level<80||!ugCanGo([...trio,p]))continue;
+          trio.push(p);
+          if(trio.length===3){
+            sprinters.push(trio.map(q=>q.mon.uid));reserve.push(...trio);trio=[];
+            if(sprinters.length===count)break;
+          }
+        }
+      }
+      const traits=new Map([...ps,...reserve,...(keep?keep.uids.map(u=>byUid.get(u).p):[])].map(({mon:m,stats})=>[m.uid,[m.id,m.shiny,m.rank,m.level,m.xp,m.taste,m.ban,m.sb,m.ivs,m.lent,stats]]));
       const signature=a=>JSON.stringify(a.uids.map(k=>traits.get(k)));
       const cache=new Map();
       for(const [k,{a,sig,r}] of reuse.samples)if(a.seed>=base&&a.seed<base+count&&a.sky===sky&&signature(a)===sig)cache.set(k,r);
-      const input={party,banned:blocked,trips:trips.map(t=>t.byStart),themes:all,shown:free.map(b=>b.next),base,sky,
+      const input={party,sprinters,keep,refreshThemes:refresh.possible,banned:blocked,trips:trips.map(t=>t.byStart),themes:all,shown:free.map(b=>b.next),base,sky,
         weights:job.scope.weights,mu:!!goal?.mu,mode:job.scope.mode,verify:verifying,cache,fullDepth:scanDepth>=st.C.FLOORS,uncertain:free.length!==initial.length};
       job.front=true;job.stage=goal?.weights?'按积分分配队伍':'试算初始队伍，拟合楼层';
       let response;
@@ -2458,17 +2543,25 @@ window.addEventListener('message',pair);
           reuse.samples.set(JSON.stringify([uids,t,start,seed,a.sky]),{a,sig:signature(a),r});
           if(reuse.samples.size>3000)reuse.samples.delete(reuse.samples.keys().next().value);
         }
+        if(keep){
+          const mask=keep.uids.reduce((m,u)=>m|byUid.get(u).bit,0n);
+          const reserved=index[keep.i].get(JSON.stringify([keep.uids,keep.start]));
+          if(!reserved?.samples.get(keep.key)?.supremeFloors?.includes(keep.floor))throw Error('keep');
+          for(let k=0;k<keep.i;k++)table[k]=table[k].filter(e=>!(e.team.mask&mask));
+          table[keep.i]=[reserved];
+        }
         job.stage='按矿道联合概率核对排程';job.pct=Math.max(job.pct||92,verifying?74:95);anchor=clock();
-        if(!verifying&&!input.uncertain&&count<=free.length){
+        if(!keep&&!speed&&!verifying&&!input.uncertain&&count<=free.length&&!deep.length){
           const path=plan.path.map((a,i)=>({bay:free.find(b=>b.next===a.themeKey)?.bay,entry:index[i].get(JSON.stringify([a.uids,a.start]))}));
           if(path.every(x=>x.entry&&x.bay!=null))best=await dayRoute({...ctx,path},path.map(x=>[x.entry]),anchor,job);
         }
         if(!best||best.steps.length<count)best=await dayRoute(ctx,table,anchor,job);
-        if(!best.steps.length)best=null;
+        if(!best.steps.length&&!speed)best=null;
         if(!verifying)job.pct=99;
         job.report=quickReport;job.ready=verifying&&!!best;
       }
     }
+    if(keep&&(!best||best.steps.length<=keep.i))throw Error('keep');
     if(!best){
     // Retain the original lineup allocation as an independent fallback.
     const closeness=i=>ranked[i][0].supremeFloors.at(-1)||Infinity;
@@ -3234,7 +3327,7 @@ window.addEventListener('message',pair);
     // Report the actual search range, not an impossibility claim. Consider
     // only the starts which contain this drop and the current expedition seed.
     const deepChecks=[],byRun=new Map();
-    if(!preview&&deep.length)for(const [key,r] of history.samples){
+    if(!preview&&(deep.length||refresh.ready))for(const [key,r] of history.samples){
       const [uids,th,start,seed]=JSON.parse(key);
       if(!byRun.has(seed))byRun.set(seed,[]);
       const list=byRun.get(seed);list.push({uids,th,start,r});
@@ -3245,7 +3338,7 @@ window.addEventListener('message',pair);
       let max=0,trials=0,peak=null;
       const hits=new Set(),routes=new Map();
       for(const {uids,th,start,r} of byRun.get(base+i)||[]){
-        if(!eligible.has(start)||!keys.includes(th)||!r||r.invalid||!(r.duration>0)||r.depth<start)continue;
+        if(uids.some(u=>!byUid.has(u))||!eligible.has(start)||!keys.includes(th)||!r||r.invalid||!(r.duration>0)||r.depth<start)continue;
         trials++;
         if(r.depth>max){
           max=r.depth;
@@ -3254,12 +3347,27 @@ window.addEventListener('message',pair);
         if(r.supremeFloors.includes(floor)){
           hits.add(th);
           const prev=routes.get(th);
-          if(!prev||r.depth>prev.depth)routes.set(th,{theme:labelTheme(th),depth:r.depth,start,team:safeTeam(uids.map(uid=>byUid.get(uid).p.mon))});
+          if(!prev||r.depth>prev.depth)routes.set(th,{key:th,uids,seed:base+i,theme:labelTheme(th),depth:r.depth,start,team:safeTeam(uids.map(uid=>byUid.get(uid).p.mon))});
         }
       }
       const step=best.steps[i];
       const matched=step?.th.filter(k=>step.entry.samples.get(k)?.supremeFloors.includes(floor)).length||0;
       if(trials)deepChecks.push({index:st.sent+i+1,floor,trials,max,peak,routes:[...routes.values()],hits:hits.size,matched,branches:step?.th.length||0});
+    }
+    const reroutes=[];
+    if(!st.reset&&refresh.ready&&job.scope.goal==='supreme'&&best.steps.length){
+      const first=best.steps[0], score=r=>dayScore(r.loot,goal,r.other||0);
+      for(const {key,name,p} of refresh.chances){
+        let win;
+        for(const row of byRun.get(base)||[]){
+          if(row.th!==key||row.uids.some(u=>!byUid.has(u))||!row.r?.loot||row.r.invalid||row.r.depth<row.start)continue;
+          if(!win||dayCmp(score(row.r),score(win.r))<0)win=row;
+        }
+        if(!win||dayCmp(score(win.r),score(first))>=0)continue;
+        const {r,start,uids}=win;
+        reroutes.push({name,p,start,depth:r.depth,supreme:r.loot[4],legend:r.loot[3],candy:r.loot[9],team:safeTeam(uids.map(uid=>byUid.get(uid).p.mon)),score:score(r)});
+      }
+      reroutes.sort((a,b)=>dayCmp(a.score,b.score)||b.p-a.p);
     }
     const events=best.returns.slice(),checks=[];
     let knownLoot=dayZero();
@@ -3294,14 +3402,14 @@ window.addEventListener('message',pair);
     events.sort((a,b)=>a.at-b.at||Number(!!b.back)-Number(!!a.back)||(a.index||0)-(b.index||0)||a.bay-b.bay);
     const n=best.steps.length;
     const late=timed?best.returns.filter(e=>e.at>until).map(e=>e.bay+1):[];
-    const reason=timed&&until<=anchor?'最晚收回时间已过，请调整时间后重新规划。':
+    const reason=speed&&n<st.left?'截止前排入 '+n+' / '+st.left+' 趟。未找到排满的方案，可推迟截止时间或增加可用队员。':timed&&until<=anchor?'最晚收回时间已过，请调整时间后重新规划。':
       !st.left?'今日派遣次数已用完。':!visible.length?'没有可用的已知矿道，请打开游戏内地下通道。':
       timed&&n<st.left?'剩余 '+st.left+' 趟，按晶洞收益安排 '+n+' 趟按时收回。可放宽时间或增加可用队员。':
       n<st.left?(best.cut?'按预计耗时，部分派遣赶不上游戏日重置。':'按当前队员、矿道和预计收益，未排满全部次数。'):'';
     const skipped=free.filter(b=>!best.steps.some(s=>s.bay===b.bay)).map(b=>(b.bay+1)+" 号栏·"+labelTheme(b.next));
     return {sig,checks,skipped,baseline,engine:job.stats,projected:!!st.reset,day:st.day,goal:timed?'supreme':job.scope.goal,quality:timed?4:job.scope.quality,type:timed?'':job.scope.type,desired:goal?.score?goal.score(best.loot)[0]:null,pool:pool.length,events,loot:best.loot,other:best.other,knownLoot,reason,anchor,deadline,until,late,n,
       ...shardValue(best.loot,best.shards,prices),productive:best.productive,proof,benchmark,
-      scanDepth,deepChecks,possibleSup:ranked.reduce((n,opts)=>n+Math.max(...opts.map(x=>x.supreme)),0),timeSaved,samples:job.done,known:best.steps.filter(s=>s.known).length,mega:initialMega,cloud:initialCloud};
+      scanDepth,deepChecks,reroutes,kept:keep?{index:st.sent+keep.i+1,floor:keep.floor,theme:labelTheme(keep.key),start:keep.start}:null,cutoff:speed?deadline:null,possibleSup:ranked.reduce((n,opts)=>n+Math.max(...opts.map(x=>x.supreme)),0),timeSaved,samples:job.done,known:best.steps.filter(s=>s.known).length,mega:initialMega,cloud:initialCloud};
   }
   }
   async function startSearch(mode,scope){
@@ -3326,7 +3434,7 @@ window.addEventListener('message',pair);
       if(ugJob===job){
         ugResults[mode]=previous;ugCompleted=priorTime;
         notice=
-          err.message==='expired'?'验证期间已超出可用时间，原结果已保留。':err.message==='sandbox'?'隔离模拟未就绪，请刷新游戏页并等加载完成后重试。':
+          err.message==='keep'?'当前条件下无法为这趟留队，原方案已保留。请核对队员和截止时间。':err.message.startsWith('已过本游戏日')?err.message:err.message==='expired'?'验证期间已超出可用时间，原结果已保留。':err.message==='sandbox'?'隔离模拟未就绪，请刷新游戏页并等加载完成后重试。':
           job.stop?'已停止计算。':err.message==='stale'?'计算期间派遣条件或时间已变，请手动重新规划。':'模拟未完成，请重新计算。';
       }
     }finally{if(ugJob===job)ugJob=null;lastSnapKey='';}
@@ -3348,7 +3456,7 @@ window.addEventListener('message',pair);
     const snapKey=JSON.stringify([
       owner,!!NS.Cloud?.eggServer,st.day,st.left,st.perDay,st.U.n,st.best,st.deepest,st.starts,scope.scanTrips,S.fossilN,
       valid,controls,S.adv?.unlocked||0,S.adv?.badges?.length||0,ugMegaOpen(),
-      st.U.next,st.U.geodes,st.U.opened,st.U.plates,st.used,
+      st.U.next,st.U.rr,st.U.seen,NS.Underground.shards?.()??S.items?.['event-shard'],st.U.geodes,st.U.opened,st.U.plates,st.used,
       bays.map(b=>[b.bay,b.slot?.id||'',b.slot?.res?.floors,b.slot?.res?.at?.length,b.slot?.recalled?1:0,b.prog?.done?1:0,b.prog?.floor??-1,b.next||'']),
       bays.map(b=>b.slot&&!b.prog?.done?Math.ceil((b.slot.end-now)/60000):0),scope.until!=null&&scope.until<=now,
       !!NS.Cloud?.friends?.loaded,NS.Cloud?.friends?.list?.length||0,
@@ -3388,7 +3496,7 @@ window.addEventListener('message',pair);
     }))};
     const xray=xrayForecast(st,scope,fx);
     return {...controls,ready:!!ugJob?.ready,expired:scope.until!=null&&scope.until<=now,daily:daily?{...daily,checks:undefined,sig:undefined,benchmark:undefined}:null,dailyStale:!!daily&&!valid,dailyStage:ugJob?.stage||'',dailyRunning:ugJob?.mode==='daily',day:st.day,left:st.left,perDay:st.perDay,best:st.best,bays:summaries,active,fossils,log,notice,
-      xray,cloud:!!NS.Cloud?.eggServer,
+      xray,refresh:refreshOdds(st),cloud:!!NS.Cloud?.eggServer,
       deepest:st.deepest,starts:st.starts,loanCount:ugLoans(st).length,
       friendsLoaded:!!NS.Cloud?.friends?.loaded,
       elapsedMs:ugJob?.paused?ugJob.paused-ugJob.startedAt:ugMatches(ugCompleted,scope)?ugCompleted.elapsedMs:null,

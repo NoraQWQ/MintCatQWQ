@@ -356,7 +356,7 @@ function mount(readSave,iconImg){
     }
     const tierHint='先比全天至尊和传说，再保双至尊、尽量每趟有晶洞，之后比较稀有、少见、常见和其他物品。';
     const shardText=r=>'直掉 '+count(Math.round(r.shards))+' · 含晶洞估值约 '+count(Math.round(r.shardEq))+' 碎片';
-    let strategy='price',weights=[2000,100,100,0,0,0],mu=false;
+    let strategy='price',cutoff='23:00',weights=[2000,100,100,0,0,0],mu=false;
     let goal='supreme';
     let verify='off',autoPause=true;
     const proofHint='依次比较至尊、传说、稀有、少见、常见，再看糖果和其他物品。';
@@ -367,8 +367,18 @@ function mount(readSave,iconImg){
         choice(mode,title,verify===k,running,()=>{verify=k;stamp='';void perform('filter')});
       if(goal==='supreme'){
         const strategyBox=create('div',null,'mint-grid mine-strategy');
-        for(const [k,title] of [['price','定价'],['points','积分']])
+        for(const [k,title] of [['price','定价'],['points','积分'],['speed','速通']])
           choice(strategyBox,title,strategy===k,running,()=>{strategy=k;stamp='';void perform('filter')});
+        card.append(strategyBox);
+        if(strategy==='speed'){
+          const line=create('label',null,'mine-speed-line'),field=create('input');
+          field.type='time';field.id='mine-cutoff';field.value=cutoff;field.disabled=running;
+          field.oninput=()=>{if(field.value){cutoff=field.value;stamp=''}};
+          field.onchange=()=>{field.value=cutoff;void perform('filter')};
+          line.append(create('b','全部派出截止'),field,create('span','设备时间'));
+          card.append(line,create('div','有空栏就派，最多四队并行。先排满次数，再比收益。最后一队可稍后收回。','day-note'));
+          return;
+        }
         const muBtn=create('button','省时折算 · 10 小时抵 1 传说','mint-choice mine-mu-btn'+(strategy==='points'?' is-dim':''));
         muBtn.type='button';muBtn.disabled=running;
         muBtn.setAttribute('aria-pressed',String(strategy==='price'&&mu));
@@ -378,8 +388,7 @@ function mount(readSave,iconImg){
           else mu=!mu;
           stamp='';void perform('filter');
         };
-        strategyBox.append(muBtn);
-        card.append(strategyBox);
+        if(strategy==='price')card.append(muBtn);
         card.append(create('div',strategy==='points'?'积分按各项数量乘分值求和，先给高分趟次分配队员。分值填 0 不计分，同分再比较至尊和传说。':'定价优先比较至尊，再比较传说。计算主力被占用的代价，把抢手队员留给更需要他们的趟次。','day-note'));
         if(strategy==='points'){
           const bar=create('div',null,'mine-weights');
@@ -706,6 +715,44 @@ function mount(readSave,iconImg){
       }catch{if(owner===trainer)status.textContent='无法保存或删除方案，请检查浏览器是否允许本地存储。'}
       finally{if(owner===trainer)writing=false}
     }
+    const chance=p=>p<.0001?'<0.01%':(100*p).toFixed(2).replace(/\.?0+$/,'')+'%';
+    function rollPanel(r){
+      const box=create('details',null,'day-totals mine-roll');
+      box.dataset.key='roll';
+      const head=create('summary'),balance=create('span',null,'mine-shards');
+      const icon=create('img');icon.src='/assets/items/event-shard.png';icon.alt='碎片';icon.width=20;icon.height=20;icon.className='mc-shard-ic';
+      balance.append(icon,create('b',count(r.balance)));
+      head.append(create('strong','主题刷新'),balance,create('span',!r.enabled?'未开放':!r.ready?'暂无可抽栏位':'下次 '+count(r.cost)+(r.balance<r.cost?' · 不足':''),'mine-roll-cost '+(r.balance<r.cost?'day-warn':'day-meta')));
+      box.append(head);
+      box.append(create('div',r.ready?'一次重抽所有空栏。下方为至少一栏抽到该主题的概率，各项可同时发生。':'请先打开游戏地下通道，确认空栏主题，结算完毕后再查看。','day-meta mine-roll-tip'));
+      if(!r.ready)return box;
+      const grid=create('div',null,'mine-roll-grid');
+      for(const t of r.chances){
+        const cell=create('div');cell.append(create('span',t.name),create('b',chance(t.p)));grid.append(cell);
+      }
+      box.append(grid);
+      const bays=create('div',null,'mine-roll-bays');
+      for(const b of r.bays){
+        const row=create('div',null,'mine-roll-bay');
+        const groups=new Map();
+        for(const t of b.options){
+          const k=chance(t.p);
+          if(!groups.has(k))groups.set(k,[]);
+          groups.get(k).push(t.name);
+        }
+        row.append(create('b',(b.bay+1)+' 号栏'));
+        const list=create('div',null,'mine-roll-bay-list');
+        for(const [p,names] of groups){
+          const line=create('div',null,'mine-roll-bay-line');
+          line.append(create('span',names.join('、')),create('em','各 '+p));
+          list.append(line);
+        }
+        row.append(list);
+        bays.append(row);
+      }
+      box.append(bays);
+      return box;
+    }
     function dailyPanel(data){
       const calculating=data.progress!=null, running=calculating||data.paused;
       const selected=plans.find(x=>x.id===viewId),d=selected?.plan||data.daily;
@@ -744,10 +791,11 @@ function mount(readSave,iconImg){
         actions.append(button);
       }
       tools.append(actions);card.append(tools);filters(card,running,box);verificationControls(card,running,calculating);
+      if(data.refresh)card.append(rollPanel(data.refresh));
       const note=(s,cls='day-note')=>card.append(create('div',s,cls));
       if(d?.engine){
         const {level,mode,played,hits,teams,weights:w}=d.engine;
-        note((mode==='points'?'积分 · '+(d.loot[4]*w[0]+d.loot[3]*w[1]+d.loot[9]*w[2]+d.loot[2]*(w[3]||0)+d.loot[1]*(w[4]||0)+d.loot[0]*(w[5]||0)).toFixed(1)+' 分':'定价')+' · '+['原生','缓存','同步'][level]+' · '+teams+' 队 · 实测 '+played+' · 复用 '+hits,'day-meta');
+        note((mode==='points'?'积分 · '+(d.loot[4]*w[0]+d.loot[3]*w[1]+d.loot[9]*w[2]+d.loot[2]*(w[3]||0)+d.loot[1]*(w[4]||0)+d.loot[0]*(w[5]||0)).toFixed(1)+' 分':mode==='speed'?'速通':'定价')+' · '+['原生','缓存','同步'][level]+' · '+teams+' 队 · 实测 '+played+' · 复用 '+hits,'day-meta');
       }
       if(selected)note('正在查看已保存的排程，时间和队员以保存时为准。再次点击所选方案可返回。','day-meta');
       if(tomorrow)note('预排 '+d.day+' · 按游戏日重置并收回在途队伍后出发。按当前仓库和好友估算，届时请核对矿道、队员及掉落。','day-meta');
@@ -773,7 +821,7 @@ function mount(readSave,iconImg){
       if(!d){
         if(only)note('优先试算透视范围内 250 层及以上的至尊，再比较全天收益。当前模拟到 '+scanDepth+' 层。');
         note(data.dailyRunning?'正在隔离副本中计算各矿道的队伍与起点。': 
-          !data.left?'今日派遣次数已用完。':(goal==='supreme'&&strategy==='points'?'按自定义积分优先。':goal==='pick'?'优先 '+goalName(quality,type)+'。':only?(verify==='off'?tierHint:proofHint):'按晶洞和糖果总数选队。')+'仅点击按钮时规划。');
+          !data.left?'今日派遣次数已用完。':strategy==='speed'&&only?'点规划按钮开始计算。':(goal==='supreme'&&strategy==='points'?'按自定义积分优先。':goal==='pick'?'优先 '+goalName(quality,type)+'。':only?(verify==='off'?tierHint:proofHint):'按晶洞和糖果总数选队。')+'仅点击按钮时规划。');
         return card;
       }
       if(d.baseline!=null)note('按 '+d.day+' 的出发时间估算，继续计算沿用原队员和矿道。','day-meta');
@@ -783,12 +831,28 @@ function mount(readSave,iconImg){
       const lastGem=sends.findLastIndex(e=>sumLoot(e.loot,0)>0);
       if(d.n){
         card.append(dayTiming(d,stale||!!selected));
-        if(only)note(d.engine?.mode==='points'?'先比自定总分，同分优先至尊、传说。':d.engine?.mu?'先比至尊，再按队伍累计用时折算传说。':d.proof&&!d.proof.error?proofHint:tierHint);
+        if(only&&!d.cutoff)note(d.engine?.mode==='points'?'先比自定总分，同分优先至尊、传说。':d.engine?.mu?'先比至尊，再按队伍累计用时折算传说。':d.proof&&!d.proof.error?proofHint:tierHint);
         if(lastGem+1<sends.length)note('第 '+sends[lastGem+1].index+' 趟起预计都没有晶洞。只收晶洞可省下 '+(sends.length-lastGem-1)+' 次派遣，已出发的队伍仍需收回。','day-warn');
         if(lastGem>0&&sends.slice(0,lastGem).some(e=>!sumLoot(e.loot,0)))note('中途有预计无晶洞的趟次。跳过会改变后续掉落顺序，请重新规划。','day-warn');
       }
       if(d.n&&d.skipped?.length)note('本次留空　'+d.skipped.join('、')+'。无需派遣这几栏。');
+      if(d.kept)note('已为第 '+d.kept.index+' 趟留队 · '+d.kept.theme+' · '+d.kept.start+' 层起。目标 '+d.kept.floor+' 层需实际抽到该主题。再次规划可取消预留。','day-gain');
+      if(d.cutoff)note('截止 '+new Date(d.cutoff).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})+' 前派出 '+d.n+' 趟 · 请及时收队','day-gain');
       if(d.reason)note(d.reason,'day-warn');
+      if(d.reroutes?.length&&!stale&&!selected&&!calculating&&!tomorrow){
+        const box=create('details',null,'day-totals mine-alts');
+        box.dataset.key='reroutes';
+        box.append(create('summary','下一趟可提升 · '+d.reroutes.length+' 种刷新路线'));
+        box.append(create('div','单趟比较，未计入总收益。刷新会替换所有空栏，也可能影响后续排程。抽中后请重新规划。','day-meta'));
+        for(const r of d.reroutes){
+          const item=create('div',null,'mine-alt-item');
+          const top=create('div',null,'mine-alt-head');
+          top.append(create('strong',r.name),create('span',chance(r.p),'mine-alt-prob'));
+          item.append(top,create('div',r.start+' 层起 → '+r.depth+' 层 · 至尊 '+r.supreme+' · 传说 '+r.legend+' · 糖果 '+r.candy,'day-meta'),teamIcons(r.team,{compact:true}));
+          box.append(item);
+        }
+        card.append(box);
+      }
       for(const c of d.deepChecks||[]){
         const title='第 '+c.index+' 趟 · '+c.floor+' 层至尊';
         if(!c.hits){
@@ -808,7 +872,20 @@ function mount(readSave,iconImg){
           box.dataset.key='drop:'+c.index+':'+c.floor;
           box.append(create('summary','单趟达标队伍 · '+c.routes.length+' 种矿道'));
           box.append(create('div','仅供比较，队员可能被其他趟占用。实际矿道抽出后再核对。','day-meta'));
-          for(const r of c.routes)box.append(create('div',r.theme+' · '+r.start+' 层起 → '+r.depth+' 层','day-meta'),teamIcons(r.team,{compact:true}));
+          for(const r of c.routes){
+            const possible=!stale&&!selected&&!tomorrow&&c.index===data.perDay-data.left+1&&data.refresh?.chances?.find(t=>t.key===r.key);
+            const row=create('div',null,'mine-deep-row');
+            row.append(create('div',r.theme+' · '+r.start+' 层起 → '+r.depth+' 层'+(possible?' · 刷新命中 '+chance(possible.p):''),'day-meta'),teamIcons(r.team,{compact:true}));
+            const i=c.index-(tomorrow?0:data.perDay-data.left)-1;
+            if(i>0&&r.uids&&!running&&!stale&&!selected&&only){
+              const pin=create('button','留队快排','day-save');
+              pin.type='button';
+              pin.title='用当前条件重新快速规划，前面的趟次不使用这三只。不会自动刷新矿道。';
+              pin.onclick=()=>{pin.disabled=true;void perform('daily',{tomorrow:!!tomorrow,keep:{uids:r.uids,i,start:r.start,seed:r.seed,key:r.key,floor:c.floor}})};
+              row.append(pin);
+            }
+            box.append(row);
+          }
           card.append(box);
         }
       }
@@ -1253,12 +1330,12 @@ function mount(readSave,iconImg){
       if(!settingsReady)await settings;
       const account=trainer;
 
-      if(module.hidden||op==='status'&&(touching||performance.now()-lastMotion<230&&stamp&&options.passive||assembling||reading||[...results.querySelectorAll('.mint-step')].some(el=>el.isHeld?.())||document.activeElement?.closest('.mint-step,.mine-weights')))return;
+      if(module.hidden||op==='status'&&(touching||performance.now()-lastMotion<230&&stamp&&options.passive||assembling||reading||[...results.querySelectorAll('.mint-step')].some(el=>el.isHeld?.())||document.activeElement?.closest('.mint-step,.mine-weights,.mine-speed-line')))return;
       const ticket=++request;
       reading=true;
       let response;
       const force=op!=='status'||!lastData||!stamp;
-      try{response=await send('mega-mine-'+(op==='filter'?'status':op),{goal,day:selectedDay,quality,type,scanDepth,scanTrips,verify,strategy,weights,mu,autoPause,force,...options});}
+      try{response=await send('mega-mine-'+(op==='filter'?'status':op),{goal,day:selectedDay,quality,type,scanDepth,scanTrips,verify,strategy,cutoff,weights,mu,autoPause,force,...options});}
       finally{if(ticket===request)reading=false;}
       if(ticket!==request||module.hidden||account!==who())return;
       if(response?.unchanged)return;

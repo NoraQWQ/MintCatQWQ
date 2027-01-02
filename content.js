@@ -1935,12 +1935,32 @@
     var items = [];
     (res.statics || []).forEach(function (c) { items.push({ c: c, extra: false }); });
     (res.extras || []).forEach(function (c) { items.push({ c: c, extra: true }); });
-    if (!items.length) {
+    var feteHtml = '';
+    if (res.fete200 && res.fete200.open && res.fete200.regions && res.fete200.regions.length) {
+      var leftH = Math.max(0, Math.floor((res.fete200.msLeft || 0) / 3600000));
+      var leftText = leftH >= 24 ? ('剩余 ' + Math.floor(leftH / 24) + ' 天 ' + (leftH % 24) + ' 小时') : ('剩余 ' + leftH + ' 小时');
+      var fCards = res.fete200.regions.map(function (r) {
+        var st = r.state, mon = st === 'got' ? (r.got || r.draw) : r.draw;
+        var tag = st === 'got' ? '<span class="pcp-fete-tag got">已领取</span>' :
+          st === 'ready' ? '<span class="pcp-fete-tag ready">可领取</span>' :
+          '<span class="pcp-fete-tag locked">待通关</span>';
+        var nextText = st !== 'got' && r.next && r.next.length
+          ? '<div class="pcp-fete-next">若先闪首位 → ' + esc(r.next.map(function (x) { return x.name; }).join(' / ')) + '</div>' : '';
+        return '<div class="pcp-fete-card ' + esc(st) + '"' + (mon ? tile.style(mon.id) : '') + '>' +
+          '<div class="pcp-fete-top"><b>' + esc(r.regionName) + '</b>' + tag + '</div>' +
+          (mon ? '<div class="pcp-fete-mon">' + iconImg(mon.id, 'mc-art', true) + '<span>' + esc(mon.name) + ' ★</span></div>' : '<div class="pcp-fete-mon"><span>暂无候选</span></div>') +
+          nextText + '</div>';
+      }).join('');
+      feteHtml = '<section class="pcp-fete"><div class="pcp-fete-head"><b>20 万庆典异色</b><span>' + esc(leftText) + '</span></div>' +
+        '<div class="pcp-fete-note">按当前异色图鉴顺位预测每地区领取目标（优先未解锁异色图鉴）。领取前若先拿到首位，会自动顺延至下一位。</div>' +
+        '<div class="pcp-fete-grid">' + fCards + '</div></section>';
+    }
+    if (!items.length && !feteHtml) {
       wrap.innerHTML = '<div class="pcp-empty">没有找到带天气条件的一次性特殊相遇。</div>';
       if (foot) foot.textContent = '';
       return;
     }
-    wrap.innerHTML = items.map(function (it) {
+    wrap.innerHTML = feteHtml + items.map(function (it) {
       var c = it.c;
       var meta = [];
       var reg = c.region && (c.region.zh || c.region.name) || REGION[c.region] || c.region || '';
