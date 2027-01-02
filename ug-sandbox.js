@@ -710,6 +710,7 @@
   async function frontier(input, batch, onProgress) {
     'use strict';
     const {party, trips, themes, shown, base, sky, weights, mu, mode, banned}=input;
+    const muMs=Number(input.muMs)>0?Number(input.muMs):(mu?36000000:0);
     const weighted=mode==='points', n=trips.length, top=party.length;
     const value=g=>g[4]*weights[0]+g[3]*weights[1]+g[9]*weights[2]+g[2]*(weights[3]||0)+g[1]*(weights[4]||0)+g[0]*(weights[5]||0);
     const options=trips.map(list=>{
@@ -766,7 +767,7 @@
         if(!r||r.invalid||!r.loot||!(r.duration>0)||r.depth<j.a.start)continue;
         actual.set(key(j.a),r);rows.push({a:j.a,r});
         j.r=r;j.score=weighted?[value(r.loot),r.loot[4],r.loot[3],r.loot[9],-r.duration]:
-          [r.loot[4],r.loot[3]-(mu?r.duration/36000000:0),r.loot[9],-r.duration];
+          [r.loot[4],r.loot[3]-(muMs>0?r.duration/muMs:0),r.loot[9],-r.duration];
         table[j.i].push(j);
       }
       if(phase)onProgress?.({phase,done:baseDone+queue.length,total});
@@ -1013,18 +1014,44 @@
         }
       }
       for(const [f,j] of best)if(j.r.depth<f){
-        for(const p of list(j.t))tail.push(task(i,j.t,j.a,p));
+        const pList=list(j.t);
+        for(const p of pList)tail.push(task(i,j.t,j.a,p));
+        for(const p of pList.slice(0,input.verify?16:12)){
+          const [a,b,c]=p.team.ids;
+          for(const ids of [[b,a,c],[c,b,a]])tail.push(task(i,j.t,j.a,{...p,team:{...p.team,ids}}));
+        }
       }
     }
-    if(input.keep){
-      const {i,start,uids}=input.keep;
+    const keepList=Array.isArray(input.keeps)?input.keeps:(input.keep?[input.keep]:[]);
+    for(const kp of keepList){
+      if(!kp||!Array.isArray(kp.uids)||kp.uids.length!==3||!(kp.i>=0&&kp.i<n))continue;
       for(const t of themes){
-        const alt=task(i,t,{start},list(t)[0]);
-        alt.a.uids=uids;
+        const baseP=list(t)[0];
+        if(!baseP)continue;
+        const alt=task(kp.i,t,{start:kp.start},baseP);
+        alt.a.uids=kp.uids;
         tail.push(alt);
       }
     }
     await play(tail,'fill');
+    // If a locked team failed to reach its chosen start on some non-target theme,
+    // also replay it from floor 1 on those themes so full-day & proof models stay valid.
+    if(keepList.length){
+      const keepFallback=[];
+      for(const kp of keepList){
+        if(!kp||!(kp.start>1)||!Array.isArray(kp.uids)||kp.uids.length!==3||!(kp.i>=0&&kp.i<n))continue;
+        for(const t of themes){
+          const k=key({uids:kp.uids,themeKey:t,start:kp.start,seed:base+kp.i,sky});
+          if(actual.get(k))continue;
+          const baseP=list(t)[0];
+          if(!baseP)continue;
+          const alt=task(kp.i,t,{start:1},baseP);
+          alt.a.uids=kp.uids;
+          keepFallback.push(alt);
+        }
+      }
+      if(keepFallback.length)await play(keepFallback,'fill');
+    }
     // A genuinely successful deep trio needs a complete distribution
     // before it can compete on an unknown draw. Only expand actual hits.
     const cover=[];

@@ -679,6 +679,50 @@ img.mc-fruit{width:18px;height:18px;object-fit:contain;image-rendering:pixelated
 #pcp-panel details[data-mint-dup="1"]{display:none!important}
 
 #pcp-panel #pcp-mine .mine-mu-btn{width:100%;padding:5px 10px;margin-bottom:6px}
+#pcp-panel #pcp-mine .mine-mu-custom{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 8px;padding:7px 10px;margin:-2px 0 8px;border-radius:10px;border:1px solid #355d6b;background:rgba(10,36,48,.58);font-size:12px}
+#pcp-panel #pcp-mine .mine-mu-input-wrap{display:inline-flex;align-items:center;gap:6px;color:#d8f8f0;font-weight:650}
+#pcp-panel #pcp-mine .mine-mu-input-wrap input{width:62px;min-width:56px;text-align:center;font-weight:750;font-variant-numeric:tabular-nums;border-radius:7px;padding:3px 5px;color:var(--ink);background:var(--surface);border:1px solid var(--line)}
+#pcp-panel #pcp-mine .mine-mu-presets{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}
+#pcp-panel #pcp-mine .mine-mu-preset{padding:3px 8px;min-height:26px;font-size:11.5px;border-radius:8px;border:1px solid var(--line);background:var(--inset);color:var(--muted)}
+#pcp-panel #pcp-mine .mine-mu-preset[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 32%,#0c202e);border-color:var(--accent);color:#fff;font-weight:800}
+#pcp-panel #pcp-mine .mine-locks-bar{margin:8px 0;padding:9px 10px;border-radius:12px;border:1px solid rgba(134,232,211,.4);background:linear-gradient(180deg,rgba(17,56,68,.78),rgba(9,31,42,.68));display:grid;gap:7px}
+#pcp-panel #pcp-mine .mine-locks-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#pcp-panel #pcp-mine .mine-locks-head strong{font-size:13px;color:#b8fff0}
+#pcp-panel #pcp-mine .mine-locks-acts{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+#pcp-panel #pcp-mine .mine-locks-acts button{padding:4px 10px;min-height:29px;font-size:12px;border-radius:9px}
+#pcp-panel #pcp-mine .mine-locks-list{display:grid;gap:6px}
+#pcp-panel #pcp-mine .mine-lock-item{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:6px 8px;border-radius:9px;background:rgba(6,24,35,.64);border:1px solid rgba(127,223,210,.22)}
+#pcp-panel #pcp-mine .mine-lock-meta{display:flex;flex-direction:column;gap:1px;min-width:105px}
+#pcp-panel #pcp-mine .mine-lock-meta b{font-size:12px;color:#ffd978}
+#pcp-panel #pcp-mine .mine-lock-rm{margin-left:auto;width:26px;height:26px;min-height:26px;padding:0;border-radius:50%;font-size:15px;line-height:1;background:rgba(255,150,159,.12);border:1px solid rgba(255,150,159,.35);color:#ffb3bc}
+#pcp-panel #pcp-mine .mine-lock-btn.is-locked{background:linear-gradient(120deg,#166963,#135266);border-color:var(--accent);color:#fff;font-weight:800}
+#pcp-panel #pcp-mine .mine-roll-badge{font-size:11px;font-weight:750;border-radius:999px;padding:2px 8px;white-space:nowrap}
+#pcp-panel #pcp-mine .mine-roll-badge.is-good{background:rgba(124,233,173,.16);color:#8ef2bc;border:1px solid rgba(124,233,173,.34)}
+#pcp-panel #pcp-mine .mine-roll-badge.is-gold{background:rgba(255,219,132,.16);color:#ffe091;border:1px solid rgba(255,219,132,.36)}
+#pcp-panel #pcp-mine .mine-roll-badge.is-warn{background:rgba(255,150,159,.16);color:#ffadb5;border:1px solid rgba(255,150,159,.36)}
+#pcp-panel #pcp-mine .mine-budget-box{margin:7px 0;padding:8px 10px;border-radius:10px;border:1px solid rgba(127,223,210,.24);background:rgba(6,24,35,.64);display:grid;gap:5px}
+#pcp-panel #pcp-mine .mine-budget-top{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;font-size:12px}
+#pcp-panel #pcp-mine .mine-budget-top b{color:#ffd978;font-variant-numeric:tabular-nums}
+#pcp-panel #pcp-mine .mine-budget-bar{height:6px;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden}
+#pcp-panel #pcp-mine .mine-budget-bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#6ce8c3,#86e8d3)}
+#pcp-panel #pcp-mine .mine-budget-box.is-surge .mine-budget-bar i{background:linear-gradient(90deg,#ffd166,#ffaa5c)}
+#pcp-panel #pcp-mine .mine-budget-box.is-tight .mine-budget-bar i{background:linear-gradient(90deg,#ff969f,#ff6b7a)}
+#pcp-panel #pcp-mine .mine-roll-advice{display:grid;gap:7px;margin:7px 0}
+#pcp-panel #pcp-mine .mine-roll-calm{padding:7px 10px;border-radius:9px;background:rgba(20,62,55,.55);border:1px solid rgba(124,233,173,.28);font-size:12.5px}
+#pcp-panel #pcp-mine .mine-roll-card{padding:8px 10px;border-radius:10px;background:rgba(9,31,42,.68);border:1px solid rgba(127,223,210,.28);display:grid;gap:5px}
+#pcp-panel #pcp-mine .mine-roll-card.is-now{border-color:rgba(255,219,132,.48);background:linear-gradient(180deg,rgba(45,42,24,.45),rgba(9,31,42,.72))}
+#pcp-panel #pcp-mine .mine-roll-card.is-tight{border-color:rgba(255,150,159,.42)}
+#pcp-panel #pcp-mine .mine-roll-card-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12.5px}
+#pcp-panel #pcp-mine .mine-roll-card-head strong{color:#f0fffb;margin-right:auto}
+#pcp-panel #pcp-mine .mine-roll-tier{font-size:10.5px;font-weight:750;border-radius:999px;padding:1px 7px;white-space:nowrap}
+#pcp-panel #pcp-mine .mine-roll-tier.is-self{background:rgba(124,233,173,.16);color:#8ef2bc}
+#pcp-panel #pcp-mine .mine-roll-tier.is-surge{background:rgba(255,219,132,.18);color:#ffe091}
+#pcp-panel #pcp-mine .mine-roll-tier.is-tight{background:rgba(255,150,159,.18);color:#ffadb5}
+#pcp-panel #pcp-mine .mine-roll-tier.is-lock{background:rgba(134,232,211,.18);color:#9bf7e5}
+#pcp-panel #pcp-mine .mine-roll-targets{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+#pcp-panel #pcp-mine .mine-roll-pill{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(26,65,77,.92);border:1px solid rgba(134,232,211,.35);color:#9bf7e5}
+#pcp-panel #pcp-mine .mine-roll-sub{margin:6px 0 4px;padding:4px 8px;border-radius:9px;background:rgba(5,20,30,.46);border:1px solid rgba(76,125,139,.3)}
+#pcp-panel #pcp-mine .mine-roll-sub>summary{font-size:12px;color:var(--muted);cursor:pointer;padding:4px 0}
 #pcp-panel #pcp-mine .mine-speed-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;padding:7px 10px;margin:4px 0 8px;background:rgba(10,36,48,.58);border:1px solid #355d6b;border-radius:11px}
 #pcp-panel #pcp-mine .mine-speed-line b{color:#d8f8f0;font-weight:700}
 #pcp-panel #pcp-mine .mine-speed-line input{min-width:92px;max-width:136px;flex:0 1 118px;color-scheme:dark;text-align:center;font-variant-numeric:tabular-nums;border-radius:8px}

@@ -256,13 +256,14 @@ function createMineSolver(){
     // Opening k+f geodes contributes the first k hits and fraction f of the next.
     const pref=input.preference;
     const weights=pref?.weights?.map(BigInt);
+    const muMs=pref?.muMs>0?BigInt(Math.round(pref.muMs)):pref?.mu?36000000n:0n;
     function project(score){
       if(!pref)return score;
       if(pref.weights){
         const [u,l,c,r=0n,f=0n,b=0n]=weights;
         return [score[0]*u+score[1]*l+score[15]*c+score[2]*r+score[3]*f+score[4]*b,...score];
       }
-      if(pref.mu)return [score[0],score[1]*36000000n+score[13],...score];
+      if(muMs>0n)return [score[0],score[1]*muMs+score[13],...score];
       if(pref.balanced)return [score[0]+score[1]+score[2]+score[3]+score[4]+score[6],...score];
       let hit=0n,total=0n;
       for(let i=0;i<5;i++){
@@ -282,7 +283,7 @@ function createMineSolver(){
     const scaled=a=>a.map((v,i)=>{
       let x=v<0n?-v:v,y=one;
       while(y)[x,y]=[y,x%y];
-      return Number(v/x)/Number(one/x)/(pref?.mu&&i===1?36000000:1);
+      return Number(v/x)/Number(one/x)/(muMs>0n&&i===1?Number(muMs):1);
     });
     const upper=trips.map(x=>x.ceiling.map(n=>n*one));
     const suffix=[zeros()];

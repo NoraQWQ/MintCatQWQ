@@ -167,14 +167,16 @@ function pair(e){
         const scanTrips=Number.isInteger(m.scanTrips)&&m.scanTrips>=5&&m.scanTrips<=50?m.scanTrips:10;
         const cutoff=speed&&/^([01]\d|2[0-3]):[0-5]\d$/.test(m.cutoff)?m.cutoff:'23:00';
         const mode=speed?'speed':m.strategy==='points'?'points':'price',mu=mode==='price'&&m.mu===true;
+        const rawMuL=Number(m.muLegend);
+        const muLegend=Number.isFinite(rawMuL)?Math.round(Math.max(.1,Math.min(10,rawMuL))*10)/10:1;
+        const muMs=mu?Math.round(36000000/muLegend):0;
         const weights=[2000,100,100,0,0,0].map((x,k)=>Number.isInteger(m.weights?.[k])?Math.max(0,Math.min(99999,m.weights[k])):x);
-        const scope={scanDepth,scanTrips,quality,type,until,verify,mode,mu,weights,autoPause:m.autoPause!==false,stamp:JSON.stringify([quality,type,scanDepth,until,verify,mode,mu,weights])};
+        const scope={scanDepth,scanTrips,quality,type,until,verify,mode,mu,muLegend,muMs,weights,autoPause:m.autoPause!==false,stamp:JSON.stringify([quality,type,scanDepth,until,verify,mode,mu,mu?muLegend:1,weights])};
         scope.goal=m.goal==='supreme'?'supreme':quality===-1&&!type?'balanced':'pick';scope.stamp+=scope.goal;
         if(speed){scope.cutoff=cutoff;scope.stamp+=cutoff}
         if(op==='daily'&&ugOpen()){
-          if(m.keep&&scope.goal==='supreme'){
-            scope.keep=m.keep;scope.verify='off';
-          }
+          const rawKeeps=Array.isArray(m.keeps)?m.keeps:(m.keep?[m.keep]:[]);
+          if(rawKeeps.length&&scope.goal==='supreme')scope.keeps=rawKeeps;
           void startSearch(op,{...scope,tomorrow:m.tomorrow===true});
         }
         data=snapshot(typeof day==='string'?day:'',scope,m.force!==false||op!=='status');
@@ -287,8 +289,134 @@ window.addEventListener('message',pair);
     }
     out.possible=[...new Set(out.bays.flatMap(b=>b.options.map(x=>x.key)))];
     out.chances=out.possible.map(key=>({key,name:labelTheme(key),p:[...states].reduce((a,[draw,p])=>a+((draw&bit(key))?p:0),0)})).sort((a,b)=>b.p-a.p);
+    out.rrToday=fresh?0:(+st.U.rr||0);
+    out.unitCost=Number(st.C.THEME_REROLL)||20;
+    out.spentToday=out.unitCost*out.rrToday*(out.rrToday+1)/2;
+    out.idleCount=idle.length;
+    out.bayCount=bays.length;
     out.ready=true;
     return out;
+  }
+  // Exact multi-roll hitting-time & quadratic shard-cost estimator mirroring
+  // Underground.rerollThemes (including per-bay seen[] non-repeating cycle).
+  function rollStats(st,targetKeys,opts={}){
+    const keys=st.C.THEMES.map(t=>t.key),K=keys.length;
+    const unitCost=Number(st.C.THEME_REROLL)||20;
+    const fresh=st.reset||st.U.day!==st.day;
+    const rrStart=Math.max(0,Math.floor(opts.rrStart??(fresh?0:(+st.U.rr||0))));
+    const bit=t=>{const idx=keys.indexOf(t);return idx>=0?(1<<idx):0};
+    const mask=list=>list.reduce((a,t)=>a|bit(t),0);
+    const targetMask=mask(targetKeys||[]),allMask=(1<<K)-1;
+    const targetCount=keys.filter((_,i)=>targetMask&(1<<i)).length;
+    const costFor=m=>m<=0?0:Math.round(unitCost*(rrStart*m+m*(m+1)/2));
+    if(!targetMask||K>30)return {p1:0,avgRolls:0,p90Rolls:0,maxRolls:0,avgCost:0,maxCost:0,naturalHit:0,expectedRolls:0,expectedCost:0,impossible:true};
+    const comb=(n,r)=>{if(r<0||r>n)return 0;let v=1;for(let i=1;i<=r;i++)v=v*(n-r+i)/i;return v};
+    const hypIdle=opts.hypotheticalIdle>0?Math.min(K-1,Math.floor(opts.hypotheticalIdle)):0;
+    let idleCount=0,activeMask=0,queuedMask=0,curInit=[],seenInit=[],naturalHit=0,p1=0;
+    if(hypIdle){
+      idleCount=hypIdle;
+      const missP=comb(K-targetCount,idleCount)/Math.max(1,comb(K,idleCount));
+      naturalHit=Math.max(0,Math.min(1,1-missP));
+      // Conditioned on missing naturally on idleCount distinct bays, compute exact 1st-roll hit prob
+      // via deterministic trials below (and record p1 from step===1 frequency + exact analytic approx).
+    }else{
+      const bays=ugBays(st),idle=bays.filter(b=>!b.slot),busy=bays.filter(b=>b.slot);
+      if(!idle.length||idle.some(b=>!b.next))return {p1:0,avgRolls:0,p90Rolls:0,maxRolls:0,avgCost:0,maxCost:0,naturalHit:0,expectedRolls:0,expectedCost:0,impossible:true};
+      idleCount=idle.length;
+      activeMask=mask(busy.map(b=>b.slot.theme));
+      queuedMask=mask(busy.map(b=>b.next));
+      curInit=idle.map(b=>keys.indexOf(b.next));
+      seenInit=idle.map(b=>mask(st.U.seen?.[b.bay]||[]));
+      if(curInit.some(idx=>idx>=0&&(targetMask&(1<<idx)))){
+        return {alreadyHit:true,p1:1,avgRolls:0,p90Rolls:0,maxRolls:0,avgCost:0,maxCost:0,naturalHit:1,expectedRolls:0,expectedCost:0,idleCount};
+      }
+      if(!(targetMask&~activeMask)){
+        return {impossible:true,blockedByBusy:true,p1:0,avgRolls:0,p90Rolls:0,maxRolls:0,avgCost:0,maxCost:0,naturalHit:0,expectedRolls:0,expectedCost:0,idleCount};
+      }
+      // Exact 1st-roll DP for current idle bays
+      const oldMask=mask(idle.map(b=>b.next));
+      let states=new Map([[0,1]]);
+      for(let idx=0;idx<idle.length;idx++){
+        const after=new Map();
+        const oldBit=curInit[idx]>=0?(1<<curInit[idx]):0;
+        for(const [drawn,p] of states){
+          const bans=[oldBit,activeMask|drawn,oldMask,seenInit[idx],queuedMask];
+          let choices=0;
+          while(!choices){choices=allMask&~bans.reduce((a,v)=>a|v,0);bans.pop()}
+          let cnt=0;for(let k=0;k<K;k++)if(choices&(1<<k))cnt++;
+          const share=p/cnt;
+          for(let k=0;k<K;k++)if(choices&(1<<k)){
+            const nxt=drawn|(1<<k);
+            after.set(nxt,(after.get(nxt)||0)+share);
+          }
+        }
+        states=after;
+      }
+      for(const [drawn,p] of states)if(drawn&targetMask)p1+=p;
+    }
+    // Seeded deterministic PRNG (Mulberry32) for exact multi-roll seen[] cycle statistics
+    let seed=((rrStart*2654435761)^(targetMask*1597334677)^(idleCount*374761393)^(activeMask*668265263))>>>0;
+    const rng=()=>{seed=(seed+0x6d2b79f5)>>>0;let t=Math.imul(seed^(seed>>>15),1|seed);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296};
+    const trials=800,samples=[],nonTarget=[];
+    if(hypIdle)for(let k=0;k<K;k++)if(!(targetMask&(1<<k)))nonTarget.push(k);
+    let sumRolls=0,sumCost=0,hit1=0,maxRolls=0;
+    for(let tr=0;tr<trials;tr++){
+      let cur,seen;
+      if(hypIdle){
+        if(nonTarget.length<idleCount){samples.push(0);continue}
+        const pool=nonTarget.slice();
+        cur=[];
+        for(let i=0;i<idleCount;i++){
+          const pick=Math.floor(rng()*pool.length);
+          cur.push(pool[pick]);pool.splice(pick,1);
+        }
+        seen=Array(idleCount).fill(0);
+      }else{
+        cur=curInit.slice();seen=seenInit.slice();
+      }
+      let rolls=24;
+      for(let step=1;step<=24;step++){
+        let oldAll=0;
+        for(const c of cur)if(c>=0)oldAll|=(1<<c);
+        let drawn=0;
+        const nextCur=cur.slice();
+        for(let idx=0;idx<idleCount;idx++){
+          const oldBit=cur[idx]>=0?(1<<cur[idx]):0;
+          const bans=[oldBit,activeMask|drawn,oldAll,seen[idx],queuedMask];
+          let choices=0;
+          while(!choices){
+            let bMask=0;for(const bm of bans)bMask|=bm;
+            choices=allMask&~bMask;bans.pop();
+          }
+          let cnt=0;for(let k=0;k<K;k++)if(choices&(1<<k))cnt++;
+          let pick=Math.floor(rng()*cnt),va=0;
+          for(let k=0;k<K;k++)if(choices&(1<<k)){if(pick===0){va=k;break}pick--}
+          const vaBit=1<<va;
+          seen[idx]=(seen[idx]&vaBit)?oldBit:(seen[idx]|oldBit);
+          nextCur[idx]=va;
+          drawn|=vaBit;
+        }
+        cur=nextCur;
+        if(drawn&targetMask){rolls=step;break}
+      }
+      if(rolls===1)hit1++;
+      if(rolls>maxRolls)maxRolls=rolls;
+      sumRolls+=rolls;
+      sumCost+=costFor(rolls);
+      samples.push(rolls);
+    }
+    samples.sort((a,b)=>a-b);
+    const p90Rolls=samples[Math.min(samples.length-1,Math.floor(samples.length*.9))]||maxRolls;
+    const avgRolls=Math.round((sumRolls/trials)*10)/10;
+    const avgCost=Math.round(sumCost/trials);
+    const missFactor=hypIdle?(1-naturalHit):1;
+    if(hypIdle)p1=hit1/trials;
+    return {
+      p1,avgRolls,p90Rolls,maxRolls,avgCost,p90Cost:costFor(p90Rolls),maxCost:costFor(maxRolls),
+      naturalHit,idleCount,rrStart,
+      expectedRolls:Math.round((missFactor*sumRolls/trials)*10)/10,
+      expectedCost:Math.round(missFactor*sumCost/trials)
+    };
   }
   // The user enters device-local wall time. Choose its occurrence in the
   // selected game day (the reset is not necessarily at local midnight).
@@ -1508,7 +1636,7 @@ window.addEventListener('message',pair);
   }
   const scheduleScore=(x,goal)=>x.score||rewardScore(x,goal);
   function routeCmp(a,b,goal){
-    const adjust=x=>{const s=scheduleScore(x,goal);return goal?.mu?[s[0],s[1]-(x.durationTotal??x.steps?.reduce((s,r)=>s+r.duration,0)??0)/36000000,...s.slice(2)]:s};
+    const adjust=x=>{const s=scheduleScore(x,goal);return goal?.muMs?[s[0],s[1]-(x.durationTotal??x.steps?.reduce((s,r)=>s+r.duration,0)??0)/goal.muMs,...s.slice(2)]:s};
     const gain=dayCmp(adjust(a),adjust(b));
     if(gain)return gain;
     // When the day's yield is equal, prefer reliable, productive runs.
@@ -1787,7 +1915,7 @@ window.addEventListener('message',pair);
         const r=s.res?dayRewards(NS,s.res,s.from||1,prog?.done?prog.floor:undefined):null;
         if(!prog?.done)ready=Math.max(now,s.end);
         returns.push({bay,at:ready,back:true,active:true,theme:labelTheme(s.theme),team:safeTeam(s.mons),
-          supremeFloors:r?.supremeFloors||[],loot:r?.loot||dayZero(),depth:r?.depth,done:!!prog?.done});
+          supremeFloors:r?.supremeFloors||[],loot:r?.loot||dayZero(),shards:r?.shards||0,depth:r?.depth,done:!!prog?.done});
       }
       return {bay,ready,busy:!!s,order:-1,shown:s?.theme||null,next};
     });
@@ -2097,27 +2225,60 @@ window.addEventListener('message',pair);
     history.samples.set(key,r);job.sims++;recordDeep(job,action,r);
     return r;
   }
-  async function proofInput({pool,n,base,all,history,bays,initial,anchor,deadline,until,goal}){
+  async function proofInput({pool,n,base,all,history,bays,initial,anchor,deadline,until,goal,lockedByTrip}){
     const byUid=new Map(pool.map((p,i)=>[p.mon.uid,i]));
+    const lockedRosterKey=new Map(),lockedPoolSet=new Set();
+    if(lockedByTrip?.size){
+      for(const [tripIdx,k] of lockedByTrip){
+        const rIdx=k.uids.map(u=>byUid.get(u));
+        lockedRosterKey.set(tripIdx,rIdx.join(','));
+        for(const idx of rIdx)if(idx!=null)lockedPoolSet.add(idx);
+      }
+    }
     const refs=[],actions=[],lookup=new Map(),seed=[];
     const groups=Array.from({length:n},()=>new Map());
+    const lockedByTheme=new Map();
     for(const [k,r] of history.samples){
       if(!(actions.length%128))await ugBreathe();
       const [uids,theme,start,run]=JSON.parse(k),trip=run-base,t=all.indexOf(theme);
       if(trip<0||trip>=n||t<0||!r||r.invalid||r.depth<start||!(r.duration>0))continue;
       const roster=uids.map(u=>byUid.get(u));
       if(roster.some(i=>i==null))continue;
+      if(lockedByTrip?.has(trip)){
+        const lock=lockedByTrip.get(trip);
+        if(roster.join(',')!==lockedRosterKey.get(trip))continue;
+        if(start!==lock.start&&start!==1)continue;
+      }else if(lockedPoolSet.size&&roster.some(idx=>lockedPoolSet.has(idx))){
+        continue;
+      }
       const ps=roster.map(i=>pool[i]),id=actions.length;
       const team={mons:ps.map(p=>p.mon),power:ps.reduce((s,p)=>s+p.power,0)};
       actions.push({id,trip,t,roster,start,depth:r.depth,ms:Math.ceil(r.duration),loot:r.loot.slice(0,10),other:r.other||0,power:Math.round(team.power)});
       refs.push({team,start,r});lookup.set(k,id);
-      const g=roster.join(',')+'|'+start,m=groups[trip];
-      if(!m.has(g))m.set(g,[]);
-      m.get(g).push(id);
+      if(lockedByTrip?.has(trip)){
+        if(!lockedByTheme.has(trip))lockedByTheme.set(trip,new Map());
+        const m=lockedByTheme.get(trip),lock=lockedByTrip.get(trip);
+        if(!m.has(t)||start===lock.start)m.set(t,id);
+      }else{
+        const g=roster.join(',')+'|'+start,m=groups[trip];
+        if(!m.has(g))m.set(g,[]);
+        m.get(g).push(id);
+      }
     }
-    const trips=groups.map(m=>[...m.values()]);
+    const trips=groups.map((m,trip)=>{
+      if(lockedByTrip?.has(trip)){
+        const tm=lockedByTheme.get(trip);
+        return tm&&tm.size?[[...tm.values()]]:[];
+      }
+      return [...m.values()];
+    });
     for(const [i,s] of initial.steps.entries()){
       if(i>=n)break;
+      if(lockedByTrip?.has(i)){
+        if(!trips[i].length)break;
+        seed.push({bay:s.bay,group:0});
+        continue;
+      }
       const indices=[];
       for(const [key,result] of s.entry.samples){
         if(!result||result.invalid)continue;
@@ -2130,13 +2291,15 @@ window.addEventListener('message',pair);
       trips[i].push(indices);
     }
     const prior=[];
-    for(const [i,s] of (history.verified||[]).entries()){
-      if(i>=n)break;
-      const ids=s.keys.map(k=>lookup.get(k));
-      if(ids.some(id=>id==null))break;
-      let group=trips[i].findIndex(r=>r.length===ids.length&&ids.every(id=>r.includes(id)));
-      if(group<0){group=trips[i].length;trips[i].push(ids)}
-      prior.push({bay:s.bay,at:s.at,group});
+    if(!lockedByTrip?.size){
+      for(const [i,s] of (history.verified||[]).entries()){
+        if(i>=n)break;
+        const ids=s.keys.map(k=>lookup.get(k));
+        if(ids.some(id=>id==null))break;
+        let group=trips[i].findIndex(r=>r.length===ids.length&&ids.every(id=>r.includes(id)));
+        if(group<0){group=trips[i].length;trips[i].push(ids)}
+        prior.push({bay:s.bay,at:s.at,group});
+      }
     }
     // If other trips keep their reserved members, an unused substitute
     // may improve one particular draw. Replay the entire resulting route
@@ -2148,6 +2311,7 @@ window.addEventListener('message',pair);
     for(const a of actions)rowsByTrip[a.trip].push(a);
     const upgrades=[];
     for(const [i,s] of seed.entries()){
+      if(lockedByTrip?.has(i))continue;
       const source=trips[i][s.group];
       const maxMs=Math.max(...source.map(id=>actions[id].ms));
       for(const useBench of [false,true]){
@@ -2170,7 +2334,7 @@ window.addEventListener('message',pair);
     // A gem's attribute depends on the cumulative opening index, not the trip.
     // Only materialize prefixes up to the sum of each trip's individual maxima.
     let preference=null;
-    if(goal?.weights||goal?.mu)preference={weights:goal.weights,mu:goal.mu};
+    if(goal?.weights||goal?.mu)preference={weights:goal.weights,mu:goal.mu,muMs:goal.muMs||0};
     else if(goal==='balanced')preference={balanced:true};
     else if(goal?.score){
       const ceilings=trips.map(()=>Array(5).fill(0));
@@ -2415,7 +2579,7 @@ window.addEventListener('message',pair);
     const {scanDepth}=job.scope;
     const until=job.scope.until,timed=until!=null;
     const goal=timed?'supreme':job.scope.goal==='pick'?gemGoal(job.scope,gemForecast(st)):
-      job.scope.goal!=='supreme'?job.scope.goal:job.scope.mode==='points'?{weights:job.scope.weights}:job.scope.mu?{mu:true}:'supreme';
+      job.scope.goal!=='supreme'?job.scope.goal:job.scope.mode==='points'?{weights:job.scope.weights}:job.scope.mu?{mu:true,muLegend:job.scope.muLegend,muMs:job.scope.muMs}:'supreme';
     const sig=dayKey(st,job.scope);
     const dispatch=verifying?expeditionKey(st.U):dayKey(st,job.scope,true);
     job.valid=verifying?()=>expeditionKey(NS.Game.S.under)===dispatch
@@ -2455,11 +2619,21 @@ window.addEventListener('message',pair);
     const ranked=trips.slice(0,count).map(t=>t.byStart.map(x=>({...x,score:startScore(x,goal)}))
       .sort((a,b)=>dayCmp(a.score,b.score)||(a.supremeFloors.at(-1)||0)-(b.supremeFloors.at(-1)||0)||b.start-a.start));
     const byUid=new Map(pool.map((p,i)=>[p.mon.uid,{p,bit:1n<<BigInt(i)}]));
-    const keep=job.scope.keep;
-    if(keep){
-      const {uids,i,start,key}=keep;
-      if(!Number.isInteger(i)||i<1||i>=count||keep.seed!==base+i||!st.starts.includes(start)||!all.includes(key)||!Array.isArray(uids)||uids.length!==3||uids.some(k=>!byUid.has(k))||!ugCanGo(uids.map(k=>byUid.get(k).p)))throw Error('keep');
+    const keepsRaw=Array.isArray(job.scope.keeps)?job.scope.keeps:(job.scope.keep?[job.scope.keep]:[]);
+    const lockedByTrip=new Map();
+    let lockedMask=0n;
+    for(const kp of keepsRaw){
+      const {uids,start,key}=kp||{};
+      // Automatically align locked trip index if seed is still within current day's remaining runs
+      const i=Number.isInteger(kp?.seed)?kp.seed-base:kp?.i;
+      if(!Number.isInteger(i)||i<0||i>=count||kp.seed!==base+i||!st.starts.includes(start)||!all.includes(key)||!Array.isArray(uids)||uids.length!==3||new Set(uids).size!==3||uids.some(k=>!byUid.has(k))||!ugCanGo(uids.map(k=>byUid.get(k).p)))throw Error('keep');
+      if(lockedByTrip.has(i))throw Error('keep');
+      const mask=uids.reduce((m,u)=>m|byUid.get(u).bit,0n);
+      if(mask&lockedMask)throw Error('keep-conflict');
+      lockedMask|=mask;
+      lockedByTrip.set(i,{...kp,i,mask});
     }
+    const keeps=[...lockedByTrip.values()].sort((a,b)=>a.i-b.i);
     const deep=job.scope.goal==='supreme'?ranked.map((list,i)=>({
       i,keys:i?tunnelsFor(i):[...new Set([...visible,...refresh.possible])],rows:new Map(),starts:list.filter(x=>x.supremeFloors.some(f=>f>=DEEP_SUPREME))
     })).filter(t=>t.starts.length):[];
@@ -2513,12 +2687,12 @@ window.addEventListener('message',pair);
           }
         }
       }
-      const traits=new Map([...ps,...reserve,...(keep?keep.uids.map(u=>byUid.get(u).p):[])].map(({mon:m,stats})=>[m.uid,[m.id,m.shiny,m.rank,m.level,m.xp,m.taste,m.ban,m.sb,m.ivs,m.lent,stats]]));
+      const traits=new Map([...ps,...reserve,...keeps.flatMap(kp=>kp.uids.map(u=>byUid.get(u).p))].map(({mon:m,stats})=>[m.uid,[m.id,m.shiny,m.rank,m.level,m.xp,m.taste,m.ban,m.sb,m.ivs,m.lent,stats]]));
       const signature=a=>JSON.stringify(a.uids.map(k=>traits.get(k)));
       const cache=new Map();
       for(const [k,{a,sig,r}] of reuse.samples)if(a.seed>=base&&a.seed<base+count&&a.sky===sky&&signature(a)===sig)cache.set(k,r);
-      const input={party,sprinters,keep,refreshThemes:refresh.possible,banned:blocked,trips:trips.map(t=>t.byStart),themes:all,shown:free.map(b=>b.next),base,sky,
-        weights:job.scope.weights,mu:!!goal?.mu,mode:job.scope.mode,verify:verifying,cache,fullDepth:scanDepth>=st.C.FLOORS,uncertain:free.length!==initial.length};
+      const input={party,sprinters,keeps:keeps.map(({uids,i,start,key,floor})=>({uids,i,start,key,floor})),refreshThemes:refresh.possible,banned:blocked,trips:trips.map(t=>t.byStart),themes:all,shown:free.map(b=>b.next),base,sky,
+        weights:job.scope.weights,mu:!!goal?.mu,muMs:goal?.muMs||0,mode:job.scope.mode,verify:verifying,cache,fullDepth:scanDepth>=st.C.FLOORS,uncertain:free.length!==initial.length};
       job.front=true;job.stage=goal?.weights?'按积分分配队伍':'试算初始队伍，拟合楼层';
       let response;
       try{response=await ugSbCall('front',{input})}finally{job.front=false}
@@ -2528,7 +2702,7 @@ window.addEventListener('message',pair);
         const {plan,hits,played}=response,table=trips.map(()=>[]),index=table.map(()=>new Map());
         job.sims=played;job.hits=hits;job.total=job.done=played+hits;
         job.pct=Math.max(job.pct||8,verifying?72:92);
-        job.stats={mode:job.scope.mode,level:job.level,played,hits,teams:plan.teams,weights:job.scope.weights,mu:job.scope.mu};
+        job.stats={mode:job.scope.mode,level:job.level,played,hits,teams:plan.teams,weights:job.scope.weights,mu:job.scope.mu,muLegend:job.scope.muLegend};
         for(const {a,r} of plan.rows){
           const {uids,themeKey:t,start,seed}=a,i=seed-base,ids=uids.map(u=>byUid.get(u));
           if(!(i>=0&&i<count)||ids.some(x=>!x)||!ugCanGo(ids.map(x=>x.p)))throw Error('stale');
@@ -2543,15 +2717,74 @@ window.addEventListener('message',pair);
           reuse.samples.set(JSON.stringify([uids,t,start,seed,a.sky]),{a,sig:signature(a),r});
           if(reuse.samples.size>3000)reuse.samples.delete(reuse.samples.keys().next().value);
         }
-        if(keep){
-          const mask=keep.uids.reduce((m,u)=>m|byUid.get(u).bit,0n);
-          const reserved=index[keep.i].get(JSON.stringify([keep.uids,keep.start]));
-          if(!reserved?.samples.get(keep.key)?.supremeFloors?.includes(keep.floor))throw Error('keep');
-          for(let k=0;k<keep.i;k++)table[k]=table[k].filter(e=>!(e.team.mask&mask));
-          table[keep.i]=[reserved];
+        if(keeps.length){
+          for(const kp of keeps){
+            const ids=kp.uids.map(u=>byUid.get(u));
+            const team={mons:ids.map(x=>x.p.mon),power:ids.reduce((v,x)=>v+x.p.power,0),mask:kp.mask};
+            const mainKey=JSON.stringify([kp.uids,kp.start]);
+            const fbKey=JSON.stringify([kp.uids,1]);
+            let reserved=index[kp.i].get(mainKey);
+            if(!reserved){reserved={team,start:kp.start,samples:new Map()};index[kp.i].set(mainKey,reserved)}
+            const fb=kp.start>1?index[kp.i].get(fbKey):null;
+            for(const th of all){
+              let res=reserved.samples.get(th);
+              if(!res||res.invalid||res.depth<kp.start){
+                const fresh=await simulateAction(history,job,{uids:kp.uids,themeKey:th,start:kp.start,seed:base+kp.i});
+                if(fresh&&!fresh.invalid&&fresh.depth>=kp.start&&fresh.duration>0){
+                  reserved.samples.set(th,fresh);
+                  res=fresh;
+                }else if(kp.start>1){
+                  let fRes=fb?.samples.get(th);
+                  if(!fRes||fRes.invalid||fRes.depth<1){
+                    fRes=await simulateAction(history,job,{uids:kp.uids,themeKey:th,start:1,seed:base+kp.i});
+                  }
+                  if(fRes&&!fRes.invalid&&fRes.depth>=1&&fRes.duration>0){
+                    reserved.samples.set(th,{...fRes,pick:{team,start:1}});
+                  }
+                }
+              }
+            }
+            if(!reserved.samples.get(kp.key)?.supremeFloors?.includes(kp.floor))throw Error('keep');
+            table[kp.i]=[reserved];
+          }
+          // Filter locked members out of every unlocked trip; backfill any stranded trip from unused PC.
+          const backupPool=rated.filter(p=>!(byUid.get(p.mon.uid).bit&lockedMask));
+          let usedBackupMask=0n;
+          for(let j=0;j<count;j++){
+            if(lockedByTrip.has(j))continue;
+            table[j]=table[j].filter(e=>!(e.team.mask&lockedMask));
+            if(!table[j].length){
+              const trio=[];
+              for(const p of backupPool){
+                const b=byUid.get(p.mon.uid).bit;
+                if(b&usedBackupMask)continue;
+                if(ugCanGo([...trio,p]))trio.push(p);
+                if(trio.length===3)break;
+              }
+              if(trio.length<3){
+                // Fallback allowing reuse across candidate rows of different unlocked trips
+                trio.length=0;
+                for(const p of backupPool){if(ugCanGo([...trio,p]))trio.push(p);if(trio.length===3)break}
+              }
+              if(trio.length===3){
+                const uids=trio.map(p=>p.mon.uid);
+                const mask=uids.reduce((m,u)=>m|byUid.get(u).bit,0n);
+                usedBackupMask|=mask;
+                const team={mons:trio.map(p=>p.mon),power:trio.reduce((v,p)=>v+p.power,0),mask};
+                for(const start of new Set([1,ranked[j][0].start])){
+                  const row={team,start,samples:new Map()};
+                  for(const th of tunnelsFor(j)){
+                    const r=await simulateAction(history,job,{uids,themeKey:th,start,seed:base+j});
+                    if(r&&!r.invalid&&r.depth>=start&&r.duration>0)row.samples.set(th,r);
+                  }
+                  if(row.samples.size)table[j].push(row);
+                }
+              }
+            }
+          }
         }
         job.stage='按矿道联合概率核对排程';job.pct=Math.max(job.pct||92,verifying?74:95);anchor=clock();
-        if(!keep&&!speed&&!verifying&&!input.uncertain&&count<=free.length&&!deep.length){
+        if(!keeps.length&&!speed&&!verifying&&!input.uncertain&&count<=free.length&&!deep.length){
           const path=plan.path.map((a,i)=>({bay:free.find(b=>b.next===a.themeKey)?.bay,entry:index[i].get(JSON.stringify([a.uids,a.start]))}));
           if(path.every(x=>x.entry&&x.bay!=null))best=await dayRoute({...ctx,path},path.map(x=>[x.entry]),anchor,job);
         }
@@ -2561,7 +2794,7 @@ window.addEventListener('message',pair);
         job.report=quickReport;job.ready=verifying&&!!best;
       }
     }
-    if(keep&&(!best||best.steps.length<=keep.i))throw Error('keep');
+    if(keeps.length&&(!best||keeps.some(kp=>best.steps.length<=kp.i)))throw Error('keep');
     if(!best){
     // Retain the original lineup allocation as an independent fallback.
     const closeness=i=>ranked[i][0].supremeFloors.at(-1)||Infinity;
@@ -3195,7 +3428,7 @@ window.addEventListener('message',pair);
         if(job.stop)throw Error('stopped');
         let origin=clock();
         let {bays,returns}=dayBays(st,origin);
-        let {problem,refs}=await proofInput({goal,pool,n:count,base,all,history,bays,initial:best,anchor:origin,deadline,until});
+        let {problem,refs}=await proofInput({goal,pool,n:count,base,all,history,bays,initial:best,anchor:origin,deadline,until,lockedByTrip});
         if(!problem.actions.length)throw Error('empty');
         job.stage='验证可行路线和收益上界';
         job.pct=Math.max(job.pct||74,88);
@@ -3210,17 +3443,18 @@ window.addEventListener('message',pair);
         if(!route.steps.length&&best.steps.length&&origin>=Math.min(deadline,until??Infinity)){
           route.cut=true;
         }else if(!route.steps.length&&best.steps.length)throw Error('empty');
-        if(!preview)history.verified=result.steps.map((step,i)=>({bay:step.bay,at:step.at,keys:step.ids.map(id=>{
+        if(!preview&&!lockedByTrip.size)history.verified=result.steps.map((step,i)=>({bay:step.bay,at:step.at,keys:step.ids.map(id=>{
           const a=problem.actions[id];
           return actionKey(a.roster.map(j=>pool[j].mon.uid),all[a.t],a.start,base+i);
         })}));
         const {states,cuts,hits,ms,lower,upper,first:index,exact,baseline,packStates}=result;
         const failed=Array.from(history.samples.values()).filter(r=>r?.invalid).length;
         const delta=index>=0?BigInt(result.bound[index])-BigInt(result.value[index]):0n;
-        const unit=BigInt(result.unit)*(goal?.mu&&index===1?36000000n:1n);
+        const unit=BigInt(result.unit)*(goal?.muMs&&index===1?BigInt(goal.muMs):1n);
         const gap=Number((delta*1000n+unit-1n)/unit)/1000;
         const proof={manual:!!result.manual,states,cuts,hits,ms:ms+previousMs,lower,upper,first:index,exact,baseline,packStates,failed,gap,
           sims:job.sims,cache:job.hits,actions:problem.actions.length,preference:goal?.weights?3:goal?.mu?4:problem.preference?(problem.preference.balanced?1:2):0,
+          muLegend:goal?.mu?goal.muLegend:null,lockedCount:lockedByTrip.size,
           trips:count,elapsed:Math.round(ugPerfNow()-started),
           totalMs:Math.max(0,Date.now()-job.startedAt)};
         const benchmark={problem,stats:proof,value:result.value,bound:result.bound,unit:result.unit,steps:result.steps};
@@ -3259,9 +3493,11 @@ window.addEventListener('message',pair);
         const n=result.steps.length;
         if(!result.manual&&n>0&&n<count&&job.valid()){
           const used=new Set(result.steps.flatMap(s=>s.ids.flatMap(id=>problem.actions[id].roster)));
-          const left=pool.filter((_,i)=>!used.has(i)).sort((a,b)=>b.power-a.power);
+          const lockedPoolIds=new Set(keeps.flatMap(kp=>kp.uids.map(u=>pool.findIndex(p=>p.mon.uid===u))).filter(idx=>idx>=0));
+          const left=pool.filter((_,i)=>!used.has(i)&&!lockedPoolIds.has(i)).sort((a,b)=>b.power-a.power);
           const fill=[],work=[];
           for(let i=n;i<count;i++){
+            if(lockedByTrip.has(i)){fill.push(null);continue}
             const team=[];
             for(const p of left){
               if(ugCanGo([...team,p]))team.push(p);
@@ -3282,12 +3518,13 @@ window.addEventListener('message',pair);
             previousMs=result.ms;
             origin=clock();
             ({bays,returns}=dayBays(st,origin));
-            ({problem,refs}=await proofInput({goal,pool,n:count,base,all,history,bays,initial:best,anchor:origin,deadline,until}));
+            ({problem,refs}=await proofInput({goal,pool,n:count,base,all,history,bays,initial:best,anchor:origin,deadline,until,lockedByTrip}));
             problem.warm=result.steps.map((s,i)=>{
               const ids=old.trips[i][s.group];
               return {bay:s.bay,at:s.at,group:problem.trips[i].findIndex(r=>r.length===ids.length&&ids.every(id=>r.includes(id)))};
             });
             for(const [j,key] of fill.entries()){
+              if(lockedByTrip.has(n+j)){problem.warm.push({group:0});continue}
               const group=problem.trips[n+j].findIndex(r=>{
                 const a=problem.actions[r[0]];
                 return a?.start===1&&a.roster.join(',')===key;
@@ -3356,18 +3593,145 @@ window.addEventListener('message',pair);
     }
     const reroutes=[];
     if(!st.reset&&refresh.ready&&job.scope.goal==='supreme'&&best.steps.length){
-      const first=best.steps[0], score=r=>dayScore(r.loot,goal,r.other||0);
+      const first=best.steps[0],score=r=>dayScore(r.loot,goal,r.other||0);
+      const firstSup=Math.floor((first.loot?.[4]||0)+1e-7);
       for(const {key,name,p} of refresh.chances){
         let win;
         for(const row of byRun.get(base)||[]){
           if(row.th!==key||row.uids.some(u=>!byUid.has(u))||!row.r?.loot||row.r.invalid||row.r.depth<row.start)continue;
           if(!win||dayCmp(score(row.r),score(win.r))<0)win=row;
         }
-        if(!win||dayCmp(score(win.r),score(first))>=0)continue;
+        // Only recommend rerolling when another theme unlocks strictly MORE Supremes.
+        if(!win||(win.r.loot[4]||0)<=firstSup)continue;
         const {r,start,uids}=win;
-        reroutes.push({name,p,start,depth:r.depth,supreme:r.loot[4],legend:r.loot[3],candy:r.loot[9],team:safeTeam(uids.map(uid=>byUid.get(uid).p.mon)),score:score(r)});
+        reroutes.push({key,name,p,start,depth:r.depth,supreme:r.loot[4],gainSup:r.loot[4]-firstSup,supremeFloors:r.supremeFloors||[],legend:r.loot[3],candy:r.loot[9],team:safeTeam(uids.map(uid=>byUid.get(uid).p.mon)),score:score(r)});
       }
-      reroutes.sort((a,b)=>dayCmp(a.score,b.score)||b.p-a.p);
+      reroutes.sort((a,b)=>b.supreme-a.supreme||dayCmp(a.score,b.score)||b.p-a.p);
+    }
+    // Supreme-oriented theme reroll advisor + daily natural direct-drop shard budget
+    // (explicitly excludes geode-opening shard valuation).
+    let refreshPlan=null;
+    if(!preview&&job.scope.goal==='supreme'&&best.steps.length){
+      const unitCost=Number(st.C.THEME_REROLL)||20;
+      const rrToday=st.reset||st.U.day!==st.day?0:(+st.U.rr||0);
+      const spentToday=unitCost*rrToday*(rrToday+1)/2;
+      const activeShards=best.returns.reduce((s,r)=>s+(r.shards||0),0);
+      const plannedShards=best.shards||0;
+      const activeCount=best.returns.length;
+      const collectedToday=st.reset?0:Math.max(0,st.sent-activeCount);
+      const knownCount=activeCount+best.steps.length;
+      const avgTripDirect=knownCount>0?(activeShards+plannedShards)/knownCount:110;
+      const collectedEst=Math.round(collectedToday*avgTripDirect);
+      const dailyDirect=Math.max(0,Math.round(activeShards+plannedShards+collectedEst));
+      let selfMaxRolls=0;
+      while(unitCost*(selfMaxRolls+1)*(selfMaxRolls+2)/2<=dailyDirect)selfMaxRolls++;
+      const surgeExtra=2,surgeMaxRolls=selfMaxRolls+surgeExtra;
+      const surgeMaxShards=unitCost*surgeMaxRolls*(surgeMaxRolls+1)/2;
+      const targets=[];
+      let currentNoNeed=false,currentCurSup=0,currentIndex=st.sent+1;
+      let cursorRr=rrToday;
+      const busySet=new Set(initial.filter(b=>b.slot).map(b=>b.slot.theme).filter(Boolean));
+      const shownIdleSet=new Set(free.map(b=>b.next).filter(Boolean));
+      // 1) Current trip (i = 0): only suggest rerolling if an unshown theme adds >= 1 Supreme.
+      if(!st.reset){
+        const byThemeFirst=new Map();
+        for(const row of byRun.get(base)||[]){
+          if(row.uids.some(u=>!byUid.has(u))||!row.r?.loot||row.r.invalid||row.r.depth<row.start)continue;
+          const prev=byThemeFirst.get(row.th);
+          if(!prev||row.r.loot[4]>prev.r.loot[4]||(row.r.loot[4]===prev.r.loot[4]&&(row.r.depth>prev.r.depth||row.r.loot[3]>prev.r.loot[3])))byThemeFirst.set(row.th,row);
+        }
+        let curMaxSup=Math.floor((best.steps[0]?.loot?.[4]||0)+1e-7);
+        for(const th of shownIdleSet){const row=byThemeFirst.get(th);if(row&&row.r.loot[4]>curMaxSup)curMaxSup=row.r.loot[4]}
+        let allMaxSup=curMaxSup;
+        for(const row of byThemeFirst.values())if(row.r.loot[4]>allMaxSup)allMaxSup=row.r.loot[4];
+        currentCurSup=curMaxSup;
+        if(allMaxSup>curMaxSup){
+          const bestRows=[...byThemeFirst.values()].filter(row=>row.r.loot[4]>=allMaxSup).sort((a,b)=>b.r.depth-a.r.depth||b.r.loot[3]-a.r.loot[3]);
+          const allTargetKeys=bestRows.map(row=>row.th);
+          const openTargetKeys=allTargetKeys.filter(th=>!busySet.has(th));
+          const blockedThemes=allTargetKeys.filter(th=>busySet.has(th)).map(th=>({key:th,name:labelTheme(th),bay:(initial.find(b=>b.slot?.theme===th)?.bay??-1)+1}));
+          const stats=refresh.ready&&openTargetKeys.length?rollStats(st,openTargetKeys,{rrStart:cursorRr}):null;
+          const fullIdleStats=st.bayCount>free.length?rollStats(st,allTargetKeys,{hypotheticalIdle:st.bayCount,rrStart:cursorRr}):null;
+          const estR=stats&&!stats.impossible?stats.avgRolls:(fullIdleStats?.avgRolls||0);
+          const estC=stats&&!stats.impossible?stats.avgCost:(fullIdleStats?.avgCost||0);
+          cursorRr+=Math.round(estR);
+          const floors=[...new Set(bestRows.flatMap(row=>row.r.supremeFloors||[]))].sort((a,b)=>b-a);
+          targets.push({
+            kind:'now',index:st.sent+1,curSup:curMaxSup,targetSup:allMaxSup,gainSup:allMaxSup-curMaxSup,
+            floor:floors[0]||0,floors,hits:allTargetKeys.length,totalThemes:all.length,
+            themes:bestRows.slice(0,6).map(row=>({
+              key:row.th,name:labelTheme(row.th),start:row.start,depth:row.r.depth,
+              supreme:row.r.loot[4],supremeFloors:row.r.supremeFloors||[],
+              team:safeTeam(row.uids.map(u=>byUid.get(u).p.mon))
+            })),
+            blockedThemes,stats,fullIdleStats,
+            expectedRolls:estR,expectedCost:estC
+          });
+        }else{
+          currentNoNeed=true;
+        }
+      }
+      // 2) Upcoming narrow-theme high-floor Supremes (1..6 reachable themes, or locked trips).
+      const upcomingByTrip=new Map();
+      for(const c of deepChecks){
+        const tripIdx=c.index-st.sent-1;
+        if(tripIdx<0||(!st.reset&&tripIdx===0)||!c.hits)continue;
+        const isLocked=lockedByTrip.has(tripIdx);
+        if(c.hits>6&&!isLocked)continue;
+        const prev=upcomingByTrip.get(c.index);
+        if(!prev||c.hits<prev.hits||(c.hits===prev.hits&&c.floor>prev.floor))upcomingByTrip.set(c.index,{...c,tripIdx,isLocked});
+      }
+      const wideCount=deepChecks.filter(c=>{const idx=c.index-st.sent-1;return idx>=(st.reset?0:1)&&c.hits>6&&!lockedByTrip.has(idx)}).length;
+      const upcomingList=[...upcomingByTrip.values()].sort((a,b)=>a.index-b.index);
+      const hypBays=Math.max(1,Math.min(st.bayCount,4));
+      for(const c of upcomingList){
+        const tKeys=c.routes.map(r=>r.key);
+        const stEst=rollStats(st,tKeys,{hypotheticalIdle:hypBays,rrStart:cursorRr});
+        const estR=stEst.expectedRolls,estC=stEst.expectedCost;
+        cursorRr+=Math.round(estR);
+        targets.push({
+          kind:'upcoming',index:c.index,floor:c.floor,hits:c.hits,totalThemes:all.length,
+          locked:c.isLocked,matched:c.matched,branches:c.branches,
+          themes:c.routes.slice(0,6).map(r=>({key:r.key,name:r.theme,start:r.start,depth:r.depth,team:r.team})),
+          stats:stEst,expectedRolls:estR,expectedCost:estC
+        });
+      }
+      // Tag each target against daily natural-drop budget + surge (+2 rolls) allowance.
+      let runCost=spentToday,runRolls=rrToday;
+      for(const t of targets){
+        runCost+=t.expectedCost;
+        runRolls+=t.expectedRolls;
+        t.tier=runCost<=dailyDirect?'self':runRolls<=surgeMaxRolls?'surge':'tight';
+      }
+      const estAddRolls=Math.round(targets.reduce((s,t)=>s+t.expectedRolls,0)*10)/10;
+      const estAddCost=Math.round(targets.reduce((s,t)=>s+t.expectedCost,0));
+      const projectedTotalRolls=Math.round((rrToday+estAddRolls)*10)/10;
+      const projectedTotalCost=Math.round(spentToday+estAddCost);
+      let status='none',label='无需刷新',detail='当前无需为高层至尊消耗碎片刷新，保持正常派遣即可。';
+      if(targets.length){
+        if(projectedTotalCost<=dailyDirect&&refresh.balance>=(refresh.cost||0)){
+          status='self';label='直掉可覆盖';
+          detail='今日自然直掉约 '+dailyDirect+' 碎片（不含晶洞），可完全覆盖已花与建议刷新的约 '+projectedTotalCost+' 碎片。';
+        }else if(projectedTotalRolls<=surgeMaxRolls&&refresh.balance>=estAddCost){
+          status='surge';label='多至尊日小幅超预算';
+          detail='今日高层至尊较多，预计全天共刷约 '+projectedTotalRolls+' 次（约 '+projectedTotalCost+' 碎片），比自然直掉多 1–2 次，在可接受弹性范围内。';
+        }else{
+          status='tight';label='预算偏紧 · 建议择优';
+          detail='若全部刷齐预计耗约 '+projectedTotalCost+' 碎片，高于今日直掉（约 '+dailyDirect+'）与弹性上限，建议优先保最高层/最稀缺的 1–2 颗至尊。';
+        }
+      }
+      refreshPlan={
+        currentNoNeed,currentCurSup,currentIndex,wideCount,targets,
+        budget:{
+          dailyDirect,activeShards:Math.round(activeShards),plannedShards:Math.round(plannedShards),collectedEst,
+          rrToday,spentToday,unitCost,balance:refresh.balance,nextCost:refresh.cost,
+          selfMaxRolls,surgeMaxRolls,surgeMaxShards,
+          remainSelfRolls:Math.max(0,selfMaxRolls-rrToday),
+          remainSelfShards:Math.max(0,dailyDirect-spentToday),
+          estAddRolls,estAddCost,projectedTotalRolls,projectedTotalCost,
+          status,label,detail
+        }
+      };
     }
     const events=best.returns.slice(),checks=[];
     let knownLoot=dayZero();
@@ -3409,7 +3773,10 @@ window.addEventListener('message',pair);
     const skipped=free.filter(b=>!best.steps.some(s=>s.bay===b.bay)).map(b=>(b.bay+1)+" 号栏·"+labelTheme(b.next));
     return {sig,checks,skipped,baseline,engine:job.stats,projected:!!st.reset,day:st.day,goal:timed?'supreme':job.scope.goal,quality:timed?4:job.scope.quality,type:timed?'':job.scope.type,desired:goal?.score?goal.score(best.loot)[0]:null,pool:pool.length,events,loot:best.loot,other:best.other,knownLoot,reason,anchor,deadline,until,late,n,
       ...shardValue(best.loot,best.shards,prices),productive:best.productive,proof,benchmark,
-      scanDepth,deepChecks,reroutes,kept:keep?{index:st.sent+keep.i+1,floor:keep.floor,theme:labelTheme(keep.key),start:keep.start}:null,cutoff:speed?deadline:null,possibleSup:ranked.reduce((n,opts)=>n+Math.max(...opts.map(x=>x.supreme)),0),timeSaved,samples:job.done,known:best.steps.filter(s=>s.known).length,mega:initialMega,cloud:initialCloud};
+      scanDepth,deepChecks,reroutes,refreshPlan,
+      kept:keeps.length===1?{index:st.sent+keeps[0].i+1,floor:keeps[0].floor,theme:labelTheme(keeps[0].key),start:keeps[0].start}:null,
+      keptList:keeps.map(kp=>({i:kp.i,index:st.sent+kp.i+1,seed:kp.seed,floor:kp.floor,key:kp.key,theme:labelTheme(kp.key),start:kp.start,uids:kp.uids,team:safeTeam(kp.uids.map(u=>byUid.get(u).p.mon))})),
+      cutoff:speed?deadline:null,possibleSup:ranked.reduce((n,opts)=>n+Math.max(...opts.map(x=>x.supreme)),0),timeSaved,samples:job.done,known:best.steps.filter(s=>s.known).length,mega:initialMega,cloud:initialCloud};
   }
   }
   async function startSearch(mode,scope){
@@ -3434,7 +3801,7 @@ window.addEventListener('message',pair);
       if(ugJob===job){
         ugResults[mode]=previous;ugCompleted=priorTime;
         notice=
-          err.message==='keep'?'当前条件下无法为这趟留队，原方案已保留。请核对队员和截止时间。':err.message.startsWith('已过本游戏日')?err.message:err.message==='expired'?'验证期间已超出可用时间，原结果已保留。':err.message==='sandbox'?'隔离模拟未就绪，请刷新游戏页并等加载完成后重试。':
+          err.message==='keep-conflict'?'多队锁定的队员存在重复，请先取消冲突趟次的锁定。':err.message==='keep'?'当前条件下无法保留所锁定的队伍，原方案已保留。请核对队员、矿道和截止时间。':err.message.startsWith('已过本游戏日')?err.message:err.message==='expired'?'验证期间已超出可用时间，原结果已保留。':err.message==='sandbox'?'隔离模拟未就绪，请刷新游戏页并等加载完成后重试。':
           job.stop?'已停止计算。':err.message==='stale'?'计算期间派遣条件或时间已变，请手动重新规划。':'模拟未完成，请重新计算。';
       }
     }finally{if(ugJob===job)ugJob=null;lastSnapKey='';}

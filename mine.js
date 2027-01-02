@@ -356,10 +356,38 @@ function mount(readSave,iconImg){
     }
     const tierHint='先比全天至尊和传说，再保双至尊、尽量每趟有晶洞，之后比较稀有、少见、常见和其他物品。';
     const shardText=r=>'直掉 '+count(Math.round(r.shards))+' · 含晶洞估值约 '+count(Math.round(r.shardEq))+' 碎片';
-    let strategy='price',cutoff='23:00',weights=[2000,100,100,0,0,0],mu=false;
+    let strategy='price',cutoff='23:00',weights=[2000,100,100,0,0,0],mu=false,muLegend=1;
     let goal='supreme';
     let verify='off',autoPause=true;
+    const locks=new Map();
+    let lockNotice='';
     const proofHint='依次比较至尊、传说、稀有、少见、常见，再看糖果和其他物品。';
+    const clampMuLegend=v=>{const n=Number(v);return Number.isFinite(n)?Math.round(Math.max(.1,Math.min(10,n))*10)/10:1};
+    const lockPayload=()=>[...locks.values()].sort((a,b)=>a.seed-b.seed).map(({uids,i,start,seed,key,floor})=>({uids,i,start,seed,key,floor}));
+    function toggleLock(entry){
+      const existing=locks.get(entry.seed);
+      const same=existing&&existing.key===entry.key&&existing.start===entry.start&&existing.uids.join(',')===entry.uids.join(',');
+      if(same){
+        locks.delete(entry.seed);
+        lockNotice='';
+        if(lastData)render(lastData,true,true);
+        return;
+      }
+      for(const other of locks.values()){
+        if(other.seed===entry.seed)continue;
+        const hit=entry.uids.filter(u=>other.uids.includes(u));
+        if(hit.length){
+          const names=hit.map(u=>entry.team?.find((_,idx)=>entry.uids[idx]===u)?.name||u).join('、');
+          lockNotice='与第 '+other.index+' 趟已锁定队员冲突（'+names+'），请先取消第 '+other.index+' 趟锁定后再选。';
+          status.textContent=lockNotice;
+          if(lastData)render(lastData,true,true);
+          return;
+        }
+      }
+      locks.set(entry.seed,entry);
+      lockNotice='';
+      if(lastData)render(lastData,true,true);
+    }
 
     function verificationControls(card,running,calculating){
       const mode=create('div',null,'mint-grid');mode.id='mine-verification';mode.setAttribute('aria-label','求解方式');
@@ -379,16 +407,53 @@ function mount(readSave,iconImg){
           card.append(line,create('div','有空栏就派，最多四队并行。先排满次数，再比收益。最后一队可稍后收回。','day-note'));
           return;
         }
-        const muBtn=create('button','省时折算 · 10 小时抵 1 传说','mint-choice mine-mu-btn'+(strategy==='points'?' is-dim':''));
-        muBtn.type='button';muBtn.disabled=running;
+        const muBtn=create('button','省时折算 · 每省 10 小时抵 '+muLegend+' 传说','mint-choice mine-mu-btn'+(strategy==='points'?' is-dim':''));
+        muBtn.id='mine-mu-toggle';muBtn.type='button';muBtn.disabled=running;
         muBtn.setAttribute('aria-pressed',String(strategy==='price'&&mu));
-        muBtn.title='每省 10 小时折算 1 传说，点击切回定价并开启';
+        muBtn.title='开启后可自定义每省 10 小时折算多少颗传说晶洞';
         muBtn.onclick=()=>{
           if(strategy==='points'){strategy='price';mu=true}
           else mu=!mu;
+          void prefs.set({mineMu:mu,mineMuLegend:muLegend}).catch(()=>{});
           stamp='';void perform('filter');
         };
-        if(strategy==='price')card.append(muBtn);
+        if(strategy==='price'){
+          card.append(muBtn);
+          if(mu){
+            const muRow=create('div',null,'mine-mu-custom');
+            const lab=create('label',null,'mine-mu-input-wrap');
+            const inp=create('input');
+            inp.id='mine-mu-legend';inp.type='number';inp.min='0.1';inp.max='10';inp.step='0.1';
+            inp.value=String(muLegend);inp.disabled=running;inp.inputMode='decimal';
+            inp.setAttribute('aria-label','每省10小时折算传说晶洞数');
+            const commitMu=()=>{
+              const v=clampMuLegend(inp.value);
+              inp.value=String(v);
+              if(v!==muLegend){
+                muLegend=v;
+                void prefs.set({mineMu:true,mineMuLegend:muLegend}).catch(()=>{});
+                stamp='';void perform('filter');
+              }
+            };
+            inp.onchange=commitMu;
+            inp.onblur=commitMu;
+            inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();commitMu();inp.blur()}};
+            lab.append(create('span','每省 10 小时抵'),inp,create('span','传说'));
+            const presets=create('div',null,'mine-mu-presets');
+            for(const p of [.5,1,2,3]){
+              const pb=create('button',p+' 传说','mine-mu-preset');
+              pb.type='button';pb.disabled=running;pb.setAttribute('aria-pressed',String(Math.abs(muLegend-p)<.01));
+              pb.onclick=()=>{
+                muLegend=p;
+                void prefs.set({mineMu:true,mineMuLegend:muLegend}).catch(()=>{});
+                stamp='';void perform('filter');
+              };
+              presets.append(pb);
+            }
+            muRow.append(lab,presets);
+            card.append(muRow);
+          }
+        }
         card.append(create('div',strategy==='points'?'积分按各项数量乘分值求和，先给高分趟次分配队员。分值填 0 不计分，同分再比较至尊和传说。':'定价优先比较至尊，再比较传说。计算主力被占用的代价，把抢手队员留给更需要他们的趟次。','day-note'));
         if(strategy==='points'){
           const bar=create('div',null,'mine-weights');
@@ -410,13 +475,13 @@ function mount(readSave,iconImg){
             for(const [i,btn] of [...policy.children].entries())btn.setAttribute('aria-pressed',String(autoPause===(i===0)));
           });
         }
-        card.append(policy,create('div','暂停后可保存或继续。刷新只保留已保存的方案。','day-note'));
+        card.append(policy,create('div','暂停后可保存或继续。支持多队锁定后再做候选验证，刷新只保留已保存的方案。','day-note'));
       }
     }
     function proofPanel(p,stale){
       const card=create('div',null,'mine-proof');
       if(p.error){card.append(create('div',p.error+' 以下仅为快速规划，尚无上界。','day-warn'));return card}
-      const scope='候选表';
+      const scope=p.lockedCount?'带锁候选表（'+p.lockedCount+' 趟已锁）':'候选表';
       const head=create('div',null,'mine-proof-head');
       head.append(create('b',scope+(p.exact?' · 模型内最优':' · 当前可行解')),
         create('span',p.exact?'差距 0':'尚未证优',p.exact?'day-gain':'day-warn'));
@@ -716,31 +781,109 @@ function mount(readSave,iconImg){
       finally{if(owner===trainer)writing=false}
     }
     const chance=p=>p<.0001?'<0.01%':(100*p).toFixed(2).replace(/\.?0+$/,'')+'%';
-    function rollPanel(r){
+    function rollPanel(r,plan,stale,selected,tomorrow){
       const box=create('details',null,'day-totals mine-roll');
       box.dataset.key='roll';
       const head=create('summary'),balance=create('span',null,'mine-shards');
       const icon=create('img');icon.src='/assets/items/event-shard.png';icon.alt='碎片';icon.width=20;icon.height=20;icon.className='mc-shard-ic';
       balance.append(icon,create('b',count(r.balance)));
-      head.append(create('strong','主题刷新'),balance,create('span',!r.enabled?'未开放':!r.ready?'暂无可抽栏位':'下次 '+count(r.cost)+(r.balance<r.cost?' · 不足':''),'mine-roll-cost '+(r.balance<r.cost?'day-warn':'day-meta')));
+      head.append(create('strong','主题刷新'),balance);
+      const b=plan?.budget;
+      if(b&&!stale&&!selected){
+        const badgeCls=b.status==='self'||b.status==='none'?'is-good':b.status==='surge'?'is-gold':'is-warn';
+        head.append(create('span',b.label,'mine-roll-badge '+badgeCls));
+      }
+      head.append(create('span',!r.enabled?'未开放':!r.ready?'暂无可抽栏位':'下次 '+count(r.cost)+(r.balance<r.cost?' · 不足':''),'mine-roll-cost '+(r.balance<r.cost?'day-warn':'day-meta')));
       box.append(head);
-      box.append(create('div',r.ready?'一次重抽所有空栏。下方为至少一栏抽到该主题的概率，各项可同时发生。':'请先打开游戏地下通道，确认空栏主题，结算完毕后再查看。','day-meta mine-roll-tip'));
-      if(!r.ready)return box;
+      if(b&&!stale&&!selected){
+        const bBox=create('div',null,'mine-budget-box is-'+b.status);
+        const topLine=create('div',null,'mine-budget-top');
+        topLine.append(
+          create('b','每日直掉预算 · 约 '+count(b.dailyDirect)+' 碎片（不含晶洞）'),
+          create('span','已刷 '+b.rrToday+' 次（'+count(b.spentToday)+'） · 覆盖上限 '+b.selfMaxRolls+' 次（多至尊日 '+b.surgeMaxRolls+' 次）','day-meta')
+        );
+        const ratio=b.dailyDirect>0?Math.min(1.35,b.projectedTotalCost/b.dailyDirect):0;
+        const bar=create('div',null,'mine-budget-bar'),fill=create('i');
+        fill.style.width=Math.min(100,Math.round(ratio*100))+'%';
+        bar.append(fill);
+        bBox.append(topLine,bar,create('div',b.detail,'day-meta'));
+        box.append(bBox);
+      }else if(r.enabled){
+        box.append(create('div',(r.rrToday?'今日已刷 '+r.rrToday+' 次（花 '+count(r.spentToday)+' 碎片）。':'')+'点「规划今日」后按当日自然直掉碎片（不含晶洞）评估高层至尊刷新建议。','day-meta mine-roll-tip'));
+      }
+      if(plan&&!stale&&!selected){
+        const adv=create('div',null,'mine-roll-advice');
+        if(plan.currentNoNeed&&!plan.targets.length){
+          adv.append(create('div','当前无需刷新：'+(tomorrow?'明日':'本趟')+'现有条件已拿到全部可达至尊'+(plan.currentCurSup?'（'+plan.currentCurSup+' 颗）':'')+'，层数或普通奖励小幅差异无需消耗碎片。','day-gain mine-roll-calm'));
+        }else{
+          if(plan.currentNoNeed&&!tomorrow){
+            adv.append(create('div','第 '+plan.currentIndex+' 趟当前空栏已覆盖全部可达至尊，本趟无需刷新；以下为后续稀缺高层至尊的刷新建议：','day-meta'));
+          }
+          for(const t of plan.targets){
+            const card=create('div',null,'mine-roll-card is-'+t.kind+(t.tier==='tight'?' is-tight':''));
+            const ch=create('div',null,'mine-roll-card-head');
+            const title=t.kind==='now'
+              ?'第 '+t.index+' 趟（本趟可刷）· 可多拿 +'+t.gainSup+' 至尊'+(t.floor?'（F'+t.floor+'）':'')
+              :'第 '+t.index+' 趟 · F'+t.floor+' 至尊 · 仅 '+t.hits+'/'+t.totalThemes+' 主题可达';
+            ch.append(create('strong',title));
+            const tierLabel=t.tier==='self'?'直掉预算内':t.tier==='surge'?'多至尊日弹性':'预算偏紧·择优';
+            ch.append(create('span',tierLabel,'mine-roll-tier is-'+t.tier));
+            if(t.locked)ch.append(create('span','已锁定','mine-roll-tier is-lock'));
+            card.append(ch);
+            const tChips=create('div',null,'mine-roll-targets');
+            tChips.append(create('span','建议刷到：','day-meta'));
+            for(const th of t.themes){
+              const pill=create('span',th.name+' F'+th.start+'→'+th.depth,'mine-roll-pill');
+              tChips.append(pill);
+            }
+            card.append(tChips);
+            if(t.blockedThemes?.length){
+              card.append(create('div','提示：'+t.blockedThemes.map(x=>x.name+'（'+x.bay+'号栏探险中）').join('、')+'，收回该栏前刷新无法抽到。','day-warn'));
+            }
+            if(t.kind==='now'){
+              if(t.stats&&!t.stats.impossible){
+                card.append(create('div','同栏循环去重 · 单次命中 '+chance(t.stats.p1)+' · 预计 '+t.stats.avgRolls+' 次（约 '+count(t.stats.avgCost)+' 碎片）· 轮空上限约 '+t.stats.maxRolls+' 次（'+count(t.stats.maxCost)+' 碎片）','day-meta'));
+              }else if(t.stats?.blockedByBusy){
+                card.append(create('div','全部目标主题均在探险中，请先等对应栏位归来收回后再决定是否刷新。','day-warn'));
+              }
+              if(t.fullIdleStats&&t.stats&&!t.stats.impossible&&t.fullIdleStats.avgCost+20<t.stats.avgCost){
+                card.append(create('div','省碎片技巧：等齐 '+t.fullIdleStats.idleCount+' 个空栏同刷，平均仅需 '+t.fullIdleStats.avgRolls+' 次（约 '+count(t.fullIdleStats.avgCost)+' 碎片）。','day-gain'));
+              }
+            }else if(t.stats){
+              card.append(create('div','届时自然出现率约 '+chance(t.stats.naturalHit)+'；若未自然出现，预计补刷 '+t.stats.avgRolls+' 次（约 '+count(t.stats.avgCost)+' 碎片，最差约 '+t.stats.maxRolls+' 次）','day-meta'));
+            }
+            if(t.themes[0]?.team?.length)card.append(teamIcons(t.themes[0].team,{compact:true}));
+            adv.append(card);
+          }
+          if(plan.wideCount>0){
+            adv.append(create('div','另有 '+plan.wideCount+' 颗高层至尊超过半数主题可达，自然派遣即可，无需消耗碎片刷新。','day-meta'));
+          }
+        }
+        box.append(adv);
+      }
+      if(!r.ready){
+        box.append(create('div','请先打开游戏地下通道，确认空栏主题，结算完毕后再查看单次刷新概率。','day-meta mine-roll-tip'));
+        return box;
+      }
+      const probWrap=create('details',null,'mine-roll-sub');
+      probWrap.dataset.key='roll-probs';
+      probWrap.append(create('summary','单次重抽全部空栏概率明细（'+r.idleCount+' 空栏 · '+r.chances.length+' 种可能主题）'));
+      probWrap.append(create('div','一次重抽所有空栏，每栏按历史已抽去重循环。下方为单次刷新至少一栏抽到该主题的概率。','day-meta mine-roll-tip'));
       const grid=create('div',null,'mine-roll-grid');
       for(const t of r.chances){
         const cell=create('div');cell.append(create('span',t.name),create('b',chance(t.p)));grid.append(cell);
       }
-      box.append(grid);
+      probWrap.append(grid);
       const bays=create('div',null,'mine-roll-bays');
-      for(const b of r.bays){
+      for(const by of r.bays){
         const row=create('div',null,'mine-roll-bay');
         const groups=new Map();
-        for(const t of b.options){
+        for(const t of by.options){
           const k=chance(t.p);
           if(!groups.has(k))groups.set(k,[]);
           groups.get(k).push(t.name);
         }
-        row.append(create('b',(b.bay+1)+' 号栏'));
+        row.append(create('b',(by.bay+1)+' 号栏'));
         const list=create('div',null,'mine-roll-bay-list');
         for(const [p,names] of groups){
           const line=create('div',null,'mine-roll-bay-line');
@@ -750,7 +893,8 @@ function mount(readSave,iconImg){
         row.append(list);
         bays.append(row);
       }
-      box.append(bays);
+      probWrap.append(bays);
+      box.append(probWrap);
       return box;
     }
     function dailyPanel(data){
@@ -787,11 +931,53 @@ function mount(readSave,iconImg){
         button.type='button';button.id=next?'mine-tomorrow':'mine-day-plan';
         button.disabled=running||(next?data.left!==0:data.left===0);
         if(next)button.title='今日派遣次数用完后即可预排下一游戏日，无需等队伍收回';
-        button.onclick=()=>{button.disabled=true;viewId='';void perform('daily',{tomorrow:next})};
+        button.onclick=()=>{
+          button.disabled=true;viewId='';
+          const kps=only&&locks.size?lockPayload():[];
+          void perform('daily',{tomorrow:next,...(kps.length?{keeps:kps}:{})});
+        };
         actions.append(button);
       }
       tools.append(actions);card.append(tools);filters(card,running,box);verificationControls(card,running,calculating);
-      if(data.refresh)card.append(rollPanel(data.refresh));
+      // Prune locks belonging to another day
+      const targetDay=tomorrow?d.day:data.day;
+      for(const [seed,lk] of [...locks])if(lk.day&&lk.day!==targetDay)locks.delete(seed);
+      if(only&&!selected&&(locks.size||lockNotice)){
+        const lBar=create('div',null,'mine-locks-bar');
+        lBar.id='mine-locks-bar';
+        const lHead=create('div',null,'mine-locks-head');
+        lHead.append(create('strong','已锁定队伍（'+locks.size+' 趟）'));
+        const lBtns=create('div',null,'mine-locks-acts');
+        if(locks.size){
+          const clearBtn=create('button','清空锁定','day-save');
+          clearBtn.id='mine-locks-clear';clearBtn.type='button';clearBtn.disabled=running;
+          clearBtn.onclick=()=>{locks.clear();lockNotice='';render(lastData,true,true)};
+          const runBtn=create('button','带锁重排 · '+(strategy==='speed'?'速通':verify==='sample'?'候选验证':'快速规划'),'primary');
+          runBtn.id='mine-locks-run';runBtn.type='button';runBtn.disabled=running||(tomorrow?data.left!==0:data.left===0);
+          runBtn.onclick=()=>{
+            runBtn.disabled=true;viewId='';
+            void perform('daily',{tomorrow:!!tomorrow,keeps:lockPayload()});
+          };
+          lBtns.append(clearBtn,runBtn);
+        }
+        lHead.append(lBtns);
+        lBar.append(lHead);
+        if(lockNotice)lBar.append(create('div',lockNotice,'day-warn'));
+        const lItems=create('div',null,'mine-locks-list');
+        for(const lk of [...locks.values()].sort((a,b)=>a.index-b.index)){
+          const item=create('div',null,'mine-lock-item');
+          const meta=create('div',null,'mine-lock-meta');
+          meta.append(create('b','第 '+lk.index+' 趟 · F'+lk.floor),create('span',lk.theme+' · '+lk.start+'层起','day-meta'));
+          const rm=create('button','×','mine-lock-rm');
+          rm.type='button';rm.disabled=running;rm.setAttribute('aria-label','取消第 '+lk.index+' 趟锁定');
+          rm.onclick=()=>{locks.delete(lk.seed);lockNotice='';render(lastData,true,true)};
+          item.append(meta,teamIcons(lk.team,{compact:true}),rm);
+          lItems.append(item);
+        }
+        if(locks.size)lBar.append(lItems);
+        card.append(lBar);
+      }
+      if(data.refresh)card.append(rollPanel(data.refresh,d?.refreshPlan,stale,!!selected,!!tomorrow));
       const note=(s,cls='day-note')=>card.append(create('div',s,cls));
       if(d?.engine){
         const {level,mode,played,hits,teams,weights:w}=d.engine;
@@ -831,24 +1017,25 @@ function mount(readSave,iconImg){
       const lastGem=sends.findLastIndex(e=>sumLoot(e.loot,0)>0);
       if(d.n){
         card.append(dayTiming(d,stale||!!selected));
-        if(only&&!d.cutoff)note(d.engine?.mode==='points'?'先比自定总分，同分优先至尊、传说。':d.engine?.mu?'先比至尊，再按队伍累计用时折算传说。':d.proof&&!d.proof.error?proofHint:tierHint);
+        if(only&&!d.cutoff)note(d.engine?.mode==='points'?'先比自定总分，同分优先至尊、传说。':d.engine?.mu?'先比至尊，再按每省 10 小时抵 '+(d.engine.muLegend||1)+' 传说折算。':d.proof&&!d.proof.error?proofHint:tierHint);
         if(lastGem+1<sends.length)note('第 '+sends[lastGem+1].index+' 趟起预计都没有晶洞。只收晶洞可省下 '+(sends.length-lastGem-1)+' 次派遣，已出发的队伍仍需收回。','day-warn');
         if(lastGem>0&&sends.slice(0,lastGem).some(e=>!sumLoot(e.loot,0)))note('中途有预计无晶洞的趟次。跳过会改变后续掉落顺序，请重新规划。','day-warn');
       }
       if(d.n&&d.skipped?.length)note('本次留空　'+d.skipped.join('、')+'。无需派遣这几栏。');
-      if(d.kept)note('已为第 '+d.kept.index+' 趟留队 · '+d.kept.theme+' · '+d.kept.start+' 层起。目标 '+d.kept.floor+' 层需实际抽到该主题。再次规划可取消预留。','day-gain');
+      if(d.keptList?.length)note('已锁定 '+d.keptList.length+' 趟重排：'+d.keptList.map(k=>'第 '+k.index+' 趟 '+k.theme+' '+k.start+' 层起（F'+k.floor+'）').join('；')+'。其余趟次已自动避开这些队员，到达目标层需实际抽到对应主题。','day-gain');
+      else if(d.kept)note('已为第 '+d.kept.index+' 趟留队 · '+d.kept.theme+' · '+d.kept.start+' 层起。目标 '+d.kept.floor+' 层需实际抽到该主题。再次规划可取消预留。','day-gain');
       if(d.cutoff)note('截止 '+new Date(d.cutoff).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})+' 前派出 '+d.n+' 趟 · 请及时收队','day-gain');
       if(d.reason)note(d.reason,'day-warn');
       if(d.reroutes?.length&&!stale&&!selected&&!calculating&&!tomorrow){
         const box=create('details',null,'day-totals mine-alts');
         box.dataset.key='reroutes';
-        box.append(create('summary','下一趟可提升 · '+d.reroutes.length+' 种刷新路线'));
-        box.append(create('div','单趟比较，未计入总收益。刷新会替换所有空栏，也可能影响后续排程。抽中后请重新规划。','day-meta'));
+        box.append(create('summary','本趟可刷出更多至尊 · '+d.reroutes.length+' 种主题'));
+        box.append(create('div','仅列能比当前排程首趟多拿至尊的主题。刷新会重抽所有空栏，抽中后请重新规划。','day-meta'));
         for(const r of d.reroutes){
           const item=create('div',null,'mine-alt-item');
           const top=create('div',null,'mine-alt-head');
-          top.append(create('strong',r.name),create('span',chance(r.p),'mine-alt-prob'));
-          item.append(top,create('div',r.start+' 层起 → '+r.depth+' 层 · 至尊 '+r.supreme+' · 传说 '+r.legend+' · 糖果 '+r.candy,'day-meta'),teamIcons(r.team,{compact:true}));
+          top.append(create('strong',r.name+(r.gainSup?' · +'+r.gainSup+' 至尊':'')),create('span','单次 '+chance(r.p),'mine-alt-prob'));
+          item.append(top,create('div',r.start+' 层起 → '+r.depth+' 层 · 至尊 '+r.supreme+(r.supremeFloors?.length?'（F'+r.supremeFloors.join('/F')+'）':'')+' · 传说 '+r.legend+' · 糖果 '+r.candy,'day-meta'),teamIcons(r.team,{compact:true}));
           box.append(item);
         }
         card.append(box);
@@ -871,17 +1058,20 @@ function mount(readSave,iconImg){
           const box=create('details',null,'day-totals');
           box.dataset.key='drop:'+c.index+':'+c.floor;
           box.append(create('summary','单趟达标队伍 · '+c.routes.length+' 种矿道'));
-          box.append(create('div','仅供比较，队员可能被其他趟占用。实际矿道抽出后再核对。','day-meta'));
+          box.append(create('div','可同时锁定多个趟次的达标队伍，再到上方「已锁定队伍」点带锁重排（支持快速规划与候选验证）。','day-meta'));
           for(const r of c.routes){
             const possible=!stale&&!selected&&!tomorrow&&c.index===data.perDay-data.left+1&&data.refresh?.chances?.find(t=>t.key===r.key);
             const row=create('div',null,'mine-deep-row');
             row.append(create('div',r.theme+' · '+r.start+' 层起 → '+r.depth+' 层'+(possible?' · 刷新命中 '+chance(possible.p):''),'day-meta'),teamIcons(r.team,{compact:true}));
             const i=c.index-(tomorrow?0:data.perDay-data.left)-1;
-            if(i>0&&r.uids&&!running&&!stale&&!selected&&only){
-              const pin=create('button','留队快排','day-save');
+            if(i>=0&&r.uids&&!running&&!selected&&only){
+              const existing=locks.get(r.seed);
+              const isLocked=!!(existing&&existing.key===r.key&&existing.start===r.start&&existing.uids.join(',')===r.uids.join(','));
+              const pin=create('button',isLocked?'✓ 已锁定':'锁定此队','day-save mine-lock-btn'+(isLocked?' is-locked':''));
               pin.type='button';
-              pin.title='用当前条件重新快速规划，前面的趟次不使用这三只。不会自动刷新矿道。';
-              pin.onclick=()=>{pin.disabled=true;void perform('daily',{tomorrow:!!tomorrow,keep:{uids:r.uids,i,start:r.start,seed:r.seed,key:r.key,floor:c.floor}})};
+              pin.setAttribute('aria-pressed',String(isLocked));
+              pin.title=isLocked?'点击取消锁定这支队伍':'加入多队锁定清单，可继续锁定其他趟次后再统一重排或候选验证';
+              pin.onclick=()=>toggleLock({uids:r.uids,i,index:c.index,start:r.start,seed:r.seed,key:r.key,theme:r.theme,floor:c.floor,team:r.team,day:d.day});
               row.append(pin);
             }
             box.append(row);
@@ -1045,15 +1235,17 @@ function mount(readSave,iconImg){
     const validScanTrips=v=>Number.isInteger(v)&&v>=5&&v<=50?v:10;
 
     function loadTrainer(){
-      plans=[];viewId='';writing=false;
+      plans=[];viewId='';writing=false;locks.clear();lockNotice='';
       trainer=who();request++;stamp='';reading=false;lastData=null;selectedDay='';detailState.clear();
       foldStates.clear();expandedXray.clear();setClock(null);
       results.replaceChildren();status.textContent='';settingsReady=false;
       const owner=trainer;
-      scanTrips=10;verify='off';autoPause=true;scanDepth=defaultScanDepth;quality=4;type='';goal='supreme';
-      return Promise.all([prefs.get(['gemQuality','gemType','mineScanDepth',scanDepthKey,scanTripsKey,foldKey,'mineSupremeOnly']),planStore(owner).catch(()=>[])]).then(([data,saved])=>{
+      scanTrips=10;verify='off';autoPause=true;scanDepth=defaultScanDepth;quality=4;type='';goal='supreme';mu=false;muLegend=1;
+      return Promise.all([prefs.get(['gemQuality','gemType','mineScanDepth',scanDepthKey,scanTripsKey,foldKey,'mineSupremeOnly','mineMu','mineMuLegend']),planStore(owner).catch(()=>[])]).then(([data,saved])=>{
       if(owner!==trainer)return;
       plans=saved;viewId=plans.at(-1)?.id||'';
+      if(typeof data.mineMu==='boolean')mu=data.mineMu;
+      if(data.mineMuLegend!=null)muLegend=clampMuLegend(data.mineMuLegend);
 
       if(data.mineSupremeOnly===false){
         quality=[-1,0,1,2,3,4].includes(data.gemQuality)?data.gemQuality:-1;
@@ -1312,9 +1504,9 @@ function mount(readSave,iconImg){
       }
 
       const detailKey=el=>el.dataset.key||el.querySelector('summary')?.textContent.split(/[·（#\d]/)[0].trim();
-      for(const el of results.querySelectorAll('details.day-totals'))detailState.set(detailKey(el),el.open);
+      for(const el of results.querySelectorAll('details.day-totals,details.mine-roll-sub'))detailState.set(detailKey(el),el.open);
       results.replaceChildren(...[dailyPanel(data),overview,xraySec,away,fossils,history].filter(Boolean));
-      for(const el of results.querySelectorAll('details.day-totals'))el.open=!!detailState.get(detailKey(el));
+      for(const el of results.querySelectorAll('details.day-totals,details.mine-roll-sub'))el.open=!!detailState.get(detailKey(el));
 
       // Collapse help before measuring. The global observer would otherwise
       // resize everything above the viewport one microtask later.
@@ -1330,12 +1522,12 @@ function mount(readSave,iconImg){
       if(!settingsReady)await settings;
       const account=trainer;
 
-      if(module.hidden||op==='status'&&(touching||performance.now()-lastMotion<230&&stamp&&options.passive||assembling||reading||[...results.querySelectorAll('.mint-step')].some(el=>el.isHeld?.())||document.activeElement?.closest('.mint-step,.mine-weights,.mine-speed-line')))return;
+      if(module.hidden||op==='status'&&(touching||performance.now()-lastMotion<230&&stamp&&options.passive||assembling||reading||[...results.querySelectorAll('.mint-step')].some(el=>el.isHeld?.())||document.activeElement?.closest('.mint-step,.mine-weights,.mine-speed-line,.mine-mu-custom')))return;
       const ticket=++request;
       reading=true;
       let response;
       const force=op!=='status'||!lastData||!stamp;
-      try{response=await send('mega-mine-'+(op==='filter'?'status':op),{goal,day:selectedDay,quality,type,scanDepth,scanTrips,verify,strategy,cutoff,weights,mu,autoPause,force,...options});}
+      try{response=await send('mega-mine-'+(op==='filter'?'status':op),{goal,day:selectedDay,quality,type,scanDepth,scanTrips,verify,strategy,cutoff,weights,mu,muLegend,autoPause,force,...options});}
       finally{if(ticket===request)reading=false;}
       if(ticket!==request||module.hidden||account!==who())return;
       if(response?.unchanged)return;

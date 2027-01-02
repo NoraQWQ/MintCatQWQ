@@ -1,10 +1,10 @@
-# 薄荷猫QWQ (MintCatQWQ) v2.9.0
+# 薄荷猫QWQ (MintCatQWQ) v2.10.0
 
 PokeCatch Online 本地助手（Chrome / Edge 扩展 + 电脑油猴 / iOS 用户脚本），作者 **NoraQWQ**。所有核心计算、语言包、精英战斗模拟与预览均在本机运行，不上传存档。
 
 ## 安装与回退
 
-1. 下载 [MintCatQWQ-v2.9.0.zip](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.9.0.zip) 并解压（也可以直接克隆本仓库根目录加载）。如已装旧版或同类插件，请先停用，避免多个面板同时运行。
+1. 下载 [MintCatQWQ-v2.10.0.zip](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.10.0.zip) 并解压（也可以直接克隆本仓库根目录加载）。如已装旧版或同类插件，请先停用，避免多个面板同时运行。
 2. 在 Chrome 打开 `chrome://extensions/`（或 Edge 打开 `edge://extensions/`），开启开发者模式，点击「加载已解压的扩展程序」，选择直接包含 `manifest.json` 的目录并保留该目录。
 3. 刷新游戏页，点击悬浮条上的薄荷猫图标打开面板。拖动标题栏可移动，拖动边缘可缩放。
 4. 回退时停用新版、启用旧版并刷新游戏页面。请保留网站数据，清除网站数据可能移除本地存档和标记。
@@ -29,7 +29,7 @@ PokeCatch Online 本地助手（Chrome / Edge 扩展 + 电脑油猴 / iOS 用户
 
 ## 油猴 / iOS 用户脚本
 
-下载 [MintCatQWQ-v2.9.0.user.js](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.9.0.user.js)。
+下载 [MintCatQWQ-v2.10.0.user.js](https://github.com/NoraQWQ/MintCatQWQ/raw/refs/heads/main/downloads/MintCatQWQ-v2.10.0.user.js)。
 更新页按设备提供下载。电脑可备份覆盖，安卓手机下载 ZIP，iOS 下载 JS。iOS 脚本由发布工具单独构建，更新页通过 GitHub 下载并核对大小及 SHA-256。将 `.user.js` 导入电脑端 Tampermonkey / Violentmonkey 或 iOS 用户脚本管理器，允许访问游戏站点后刷新。请避免同时启用多个版本。
 
 v2.7.4 起，用户脚本改为全量内置静态规则引擎，不再依赖 `blob:` iframe 或 `blob:` Worker，在站点严格 CSP 策略下全部功能（含图鉴、路闪、精英模拟、培育屋、捕获 k 值、离线预测与地下通道规划）均可直接运行。电脑端日常仍推荐安装扩展 ZIP 版以获得多核并行提速与一键覆盖更新。脚本更新时从扩展更新页或 GitHub Releases 重新下载并替换即可。
@@ -183,7 +183,13 @@ v2.7.4 起，用户脚本改为全量内置静态规则引擎，不再依赖 `bl
 地下通道与预测参考所提供的“蛛-pokecatch助手缝合版”。旧版精英模拟参考 Ranni 模拟器（Shiao Quranni0225），当前版通过游戏引擎复测。作者和许可见 NOTICE.txt。
 
 
-## 本版更新 · v2.9.0
+## 本版更新 · v2.10.0
+
+- 至尊导向主题刷新与日预算 · 地下通道「主题刷新」升级为至尊导向建议：仅当刷新能多拿至尊、或后续高层至尊仅少数主题可达时才建议刷出指定主题，层数与普通奖励差异明确提示无需刷新；按每日自然直掉碎片（不含晶洞估值）计算自给预算与多至尊日 +1–2 次弹性，并结合同栏去重循环给出预计次数、轮空上限与探险中占用提醒。
+- 多队锁定与带锁候选验证 · 展开「单趟达标队伍」可同时锁定多趟队伍（含首趟），自动检测跨趟重复队员冲突，在「已锁定队伍」栏点击「带锁重排」即可运行快速规划或完整候选验证；同步补强 380 层以上近目标的队长换位搜队。
+- 自定义省时折算 · 定价算法「省时折算」支持自由设定每省 10 小时折抵的传说晶洞数（0.1–10 颗，内置 0.5 / 1 / 2 / 3 快捷档并按训练家记忆），快速规划与候选验证同步生效。
+
+## v2.9.0
 
 - 精英引擎更新 · 适配新版组队与战斗引擎。方块首领新增「多彩 · 周末」；世界首领支持阿尔宙斯普通、精英和异色战，未读到当期属性时可手动选择。
 - 主题刷新与碎片余额 · 地下通道「主题刷新」直观显示碎片余额（支持关联账号跨钱包）、下次花费、各主题命中概率与分栏详情，实际主题由游戏现场抽取，插件不消耗碎片。
