@@ -1,0 +1,13 @@
+{
+  "name": "MintCatQWQ",
+  "version": "2.11.1",
+  "tag": "v2.11.1",
+  "zipName": "MintCatQWQ-v2.11.1.zip",
+  "zipPath": "MintCatQWQ-v2.11.1.zip",
+  "sha256": "d55f5742a7ceafc4546af660640ad4f4fd5a8b50a8cd1a5ec77d66260f3392c4",
+  "changelog": [
+    "地下通道手机端锁队修复　修复多趟配队在手机端无法点击「锁定此队」和「锁定目标队」的问题：后台自动战斗升级或切换「候选验证」等设置后不再误禁用当日可锁趟次；窄屏与触屏关闭右侧拖动缩放条，避免误拦点击并优化锁队高亮、冲突提示与快捷「带锁重排」。",
+    "免代理国内多线路更新　更新页新增多条国内高速镜像线路（仍全程校验作者 ECDSA 签名与安装包 SHA-256），不挂代理也能正常检查新版、一键覆盖安装、下载 ZIP 以及下载 iOS 用户脚本。　by NoraQWQ"
+  ],
+  "signature": "FJHVjZf6yJ0E4q88idrkCVxcAfK2Kr9yX/uEaLgM/Gbm+3bjKaEKVlZdhTm6629ZTTFAqhUdFOiXIJkcUfKphQ=="
+}

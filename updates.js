@@ -5,7 +5,22 @@ const updates = (()=>{
   const directLatest='https://github.com/'+repo+'/releases/latest/download/update.json';
   const directBase='https://github.com/'+repo+'/releases/download/';
   const apiLatest='https://api.github.com/repos/'+repo+'/releases/latest';
-  const allowedUrl=/^https:\/\/(github\.com|api\.github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)\//;
+  const jsdMeta='https://data.jsdelivr.com/v1/packages/gh/'+repo;
+  const cdnHosts={
+    gcore:'https://gcore.jsdelivr.net/gh/'+repo+'@',
+    testingcf:'https://testingcf.jsdelivr.net/gh/'+repo+'@',
+    fastly:'https://fastly.jsdelivr.net/gh/'+repo+'@',
+    cdn:'https://cdn.jsdelivr.net/gh/'+repo+'@',
+  };
+  const routeLabels={
+    gcore:'国内镜像 1 (Gcore)',
+    testingcf:'国内镜像 2 (CF)',
+    fastly:'国内镜像 3 (Fastly)',
+    cdn:'国内镜像 4 (jsDelivr)',
+    direct:'GitHub Releases 直连',
+    api:'GitHub Releases API',
+  };
+  const allowedUrl=/^https:\/\/(data\.jsdelivr\.com|gcore\.jsdelivr\.net|testingcf\.jsdelivr\.net|fastly\.jsdelivr\.net|cdn\.jsdelivr\.net|github\.com|api\.github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)\//;
   const current=chrome.runtime.getManifest().version;
   const publicKey='MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEPh3JpIMHC0jUGodIHqOHvk+x9jauKum59ChNr9q/xez0lW40AvbeO99Uo9L1GKNk0qDSMa4mjo4ACelLNN5eFw==';
   const access='更新文件暂时不可用，请稍后重新检查。无需登录 GitHub。';
@@ -24,11 +39,11 @@ const updates = (()=>{
     }
     return 0;
   }
-  async function receive(url,max,onChunk,accept){
+  async function receive(url,max,onChunk,accept,firstMs=9000,chunkMs=12000,totalMs=120000){
     if(!allowedUrl.test(url))throw Error(invalid);
     const ctl=new AbortController(),stop=()=>ctl.abort();
-    let idle=setTimeout(stop,8000);
-    const limit=setTimeout(stop,90000);
+    let idle=setTimeout(stop,firstMs);
+    const limit=setTimeout(stop,totalMs);
     try{
       const headers=accept?{Accept:accept}:undefined;
       const res=await fetch(url,{signal:ctl.signal,referrerPolicy:'no-referrer',cache:'no-store',credentials:'omit',redirect:'follow',headers});
@@ -40,7 +55,7 @@ const updates = (()=>{
       for(;;){
         const {done,value}=await reader.read();
         if(done)break;
-        clearTimeout(idle);idle=setTimeout(stop,10000);
+        clearTimeout(idle);idle=setTimeout(stop,chunkMs);
         size+=value.length;
         if(size>max)throw Error(invalid);
         parts.push(value);
@@ -59,14 +74,15 @@ const updates = (()=>{
     try{void chrome.storage.local.set({[routeStoreKey]:source})}catch{}
   }
   async function routes(report,preferred,task){
-    const list=['direct','api'];
-    const chosen=preferred||await loadPreferredRoute();
+    const list=['gcore','testingcf','fastly','direct','api','cdn'];
+    const stored=await loadPreferredRoute();
+    const chosen=preferred||(stored==='gcore'||stored==='testingcf'?stored:null);
     if(list.includes(chosen))list.unshift(...list.splice(list.indexOf(chosen),1));
     let last,attempt=0;
     for(let round=0;round<2;round++){
-      if(round)await new Promise(resolve=>setTimeout(resolve,700));
+      if(round)await new Promise(resolve=>setTimeout(resolve,600));
       for(const source of list){
-        const label=source==='api'?'GitHub Releases API':'GitHub Releases 直连';
+        const label=routeLabels[source]||source;
         const state={label,attempt:++attempt,max:list.length*2};
         const tick=(size=0,total=0,done=false)=>report({...state,size,total,done});
         tick();
@@ -92,20 +108,54 @@ const updates = (()=>{
       return {version,zipPath,sha256,changelog,newer:compare(version,current)>0};
     }catch{throw Error(invalid)}
   }
+  async function latestCdnTag(){
+    try{
+      const raw=await receive(jsdMeta,262144,()=>{},'application/json',5000,6000,10000);
+      const data=JSON.parse(new TextDecoder().decode(raw));
+      const vers=(Array.isArray(data?.versions)?data.versions:[])
+        .map(x=>typeof x==='string'?x:x?.version)
+        .filter(v=>typeof v==='string'&&/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(v));
+      vers.sort((a,b)=>compare(b,a));
+      return vers[0]||null;
+    }catch{return null}
+  }
   async function check(report=()=>{}){
+    let tagPromise=null;
+    const getTag=()=>tagPromise??=latestCdnTag();
     return routes(report,null,async(source,tick)=>{
+      if(cdnHosts[source]){
+        const base=cdnHosts[source];
+        const tag=await getTag();
+        const tryRead=async ref=>{
+          const raw=await receive(base+ref+'/downloads/update.json',65536,tick,undefined,9000,10000,25000);
+          return {raw,info:await verify(raw)};
+        };
+        let best=null;
+        if(tag){
+          try{best=await tryRead('v'+tag)}catch(e){if(e.message===invalid)throw e}
+        }
+        if(!best||!best.info.newer){
+          try{
+            const mainRes=await tryRead('main');
+            if(!best||compare(mainRes.info.version,best.info.version)>0)best=mainRes;
+          }catch(e){if(e.message===invalid)throw e;if(!best)throw e}
+        }
+        if(!best)throw Error(access);
+        tick(best.raw.byteLength,best.raw.byteLength,true);
+        return {...best.info,source,zipUrl:directBase+'v'+best.info.version+'/'+best.info.zipPath};
+      }
       if(source==='direct'){
-        const raw=await receive(directLatest,65536,tick);
+        const raw=await receive(directLatest,65536,tick,undefined,5500,10000,30000);
         const info=await verify(raw);
         tick(raw.byteLength,raw.byteLength,true);
         return {...info,source,zipUrl:directBase+'v'+info.version+'/'+info.zipPath};
       }
-      const relRaw=await receive(apiLatest,512*1024,tick,'application/vnd.github+json');
+      const relRaw=await receive(apiLatest,512*1024,tick,'application/vnd.github+json',5500,10000,30000);
       const rel=JSON.parse(new TextDecoder().decode(relRaw));
       const assets=Array.isArray(rel?.assets)?rel.assets:[];
       const meta=assets.find(a=>a?.name==='update.json'&&typeof a.browser_download_url==='string');
       if(!meta||!allowedUrl.test(meta.browser_download_url))throw Error(access);
-      const raw=await receive(meta.browser_download_url,65536,tick);
+      const raw=await receive(meta.browser_download_url,65536,tick,undefined,5500,10000,30000);
       const info=await verify(raw);
       const zipAsset=assets.find(a=>a?.name===info.zipPath&&typeof a.browser_download_url==='string');
       const zipUrl=zipAsset&&allowedUrl.test(zipAsset.browser_download_url)?zipAsset.browser_download_url:directBase+'v'+info.version+'/'+info.zipPath;
@@ -115,15 +165,22 @@ const updates = (()=>{
   }
   async function download(info,report=()=>{}){
     const fallbackUrl=directBase+'v'+info.version+'/'+info.zipPath;
-    const bytes=await routes(report,info.source,async(source,tick)=>{
+    const pref=info.source==='fastly'?'gcore':info.source;
+    const bytes=await routes(report,pref,async(source,tick)=>{
+      if(cdnHosts[source]){
+        const url=cdnHosts[source]+'v'+info.version+'/downloads/'+info.zipPath;
+        const raw=await receive(url,24*1024*1024,(size,len)=>tick(size,len||info.size||0),undefined,12000,15000,120000);
+        tick(raw.byteLength,raw.byteLength,true);
+        return raw;
+      }
       let url=source==='direct'?fallbackUrl:(info.zipUrl||fallbackUrl);
       if(source==='api'&&!info.zipUrl){
-        const relRaw=await receive(apiLatest,512*1024,()=>{} ,'application/vnd.github+json');
+        const relRaw=await receive(apiLatest,512*1024,()=>{},'application/vnd.github+json',5500,10000,30000);
         const rel=JSON.parse(new TextDecoder().decode(relRaw));
         const zipAsset=(Array.isArray(rel?.assets)?rel.assets:[]).find(a=>a?.name===info.zipPath&&typeof a.browser_download_url==='string');
         if(zipAsset&&allowedUrl.test(zipAsset.browser_download_url))url=zipAsset.browser_download_url;
       }
-      const raw=await receive(url,24*1024*1024,(size,len)=>tick(size,len||info.size||0));
+      const raw=await receive(url,24*1024*1024,(size,len)=>tick(size,len||info.size||0),undefined,5500,12000,90000);
       tick(raw.byteLength,raw.byteLength,true);
       return raw;
     });

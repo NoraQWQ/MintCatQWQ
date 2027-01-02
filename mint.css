@@ -772,7 +772,7 @@ img.mc-fruit{width:18px;height:18px;object-fit:contain;image-rendering:pixelated
 
 
 /* Conditional multi-trip comparison. Scope every control to the desk. */
-#pcp-mine .mc-joint{--jc:#80e7ca;--jc-sub:#bdd2d9;--jc-border:#355660;color:#edfcfb;font-size:14px;line-height:1.5;container-type:inline-size;margin:12px 0;min-width:0}
+#pcp-mine .mc-joint{--jc:#80e7ca;--jc-sub:#bdd2d9;--jc-border:#355660;color:#edfcfb;font-size:14px;line-height:1.5;container-type:inline-size;margin:12px 0;min-width:0;max-width:100%;overflow-x:clip}
 #pcp-mine .mc-joint *{box-sizing:border-box;min-width:0}
 #pcp-mine .jc-head,#pcp-mine .jc-line,#pcp-mine .jc-bar,#pcp-mine .jc-status,#pcp-mine .jc-actions,#pcp-mine .jc-window{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap}
 #pcp-mine .jc-head{padding:14px 16px;background:linear-gradient(115deg,#19483e,#122b39);border:1px solid #387462;border-radius:16px}
@@ -784,6 +784,8 @@ img.mc-fruit{width:18px;height:18px;object-fit:contain;image-rendering:pixelated
 #pcp-mine .jc-amount img,#pcp-mine .jc-hit img{width:22px;height:22px;object-fit:contain;image-rendering:pixelated}
 #pcp-mine .jc-bar{margin:12px 0 9px}
 #pcp-panel #pcp-mine .jc-btn{font-size:13px;font-weight:600;line-height:1.4;white-space:normal;padding:7px 10px;min-height:34px;border-radius:10px;touch-action:manipulation}
+#pcp-panel #pcp-mine .jc-btn:disabled{opacity:.46;cursor:not-allowed}
+#pcp-panel #pcp-mine .jc-btn.mine-lock-btn.is-locked{background:linear-gradient(120deg,#166963,#135266);border-color:#79e4c8;color:#fff;font-weight:750}
 #pcp-panel #pcp-mine .jc-btn.jc-recommend,#pcp-panel #pcp-mine .jc-btn.jc-resolve{background:#79e4c8;color:#092f2c;border-color:#92f0d8;text-shadow:none}
 #pcp-mine .jc-status{color:#bfeee1;background:#153932;border-radius:10px;margin-bottom:10px;padding:9px 12px;font-size:13px}
 #pcp-mine .jc-status.jc-warn,#pcp-mine .jc-member.jc-bad{background:#472a31;color:#ffb5af;border-radius:8px}
@@ -799,9 +801,10 @@ img.mc-fruit{width:18px;height:18px;object-fit:contain;image-rendering:pixelated
 #pcp-mine .jc-member .mine-mon-chip{gap:1px}
 #pcp-mine .jc-loot{flex-wrap:wrap;gap:9px;font-size:13px}
 #pcp-mine .jc-loot img{width:18px;height:18px}
-#pcp-mine .jc-actions{margin-top:5px;gap:5px}
-#pcp-panel #pcp-mine .jc-actions .jc-btn{font-size:12px;padding:7px 5px}
-#pcp-panel #pcp-mine .jc-swap{color:var(--jc);background:#0d222b;flex:1}
+#pcp-mine .jc-actions{margin-top:5px;gap:6px}
+#pcp-panel #pcp-mine .jc-actions .jc-btn{font-size:12px;padding:7px 9px;min-height:36px}
+#pcp-panel #pcp-mine .jc-actions .mine-lock-btn{flex:0 0 auto;min-width:78px;white-space:nowrap}
+#pcp-panel #pcp-mine .jc-swap{color:var(--jc);background:#0d222b;flex:1 1 120px}
 #pcp-mine .jc-picker{grid-column:1/-1;max-height:min(480px,60vh);overflow:auto;overscroll-behavior:contain}
 #pcp-mine .jc-set{padding:5px 0;margin:5px 0;border-top:1px solid var(--jc-border)}
 #pcp-mine .jc-set summary{color:var(--jc);font-weight:600;font-size:14px;cursor:pointer;padding:6px 0}

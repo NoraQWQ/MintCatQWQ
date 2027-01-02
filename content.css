@@ -121,6 +121,7 @@ body.pcp-has-marks #pcp-panel{bottom:132px;max-height:calc(100dvh - 180px)}
 .pcp-resize-xy::before{content:"";position:absolute;right:3px;bottom:3px;width:8px;height:8px;border-right:2px solid #fff;border-bottom:2px solid #fff;opacity:.85}
 .pcp-resize-x{position:absolute;right:0;top:80px;bottom:22px;width:10px;cursor:ew-resize;touch-action:none}
 .pcp-resize-x::before{content:"";position:absolute;right:2px;top:50%;width:3px;height:36px;margin-top:-18px;border-radius:2px;background:#ffffff66}
+@media(max-width:560px),(pointer:coarse){.pcp-resize-x,.pcp-resize-xy{display:none!important;pointer-events:none!important}}
 #pcp-launch{box-sizing:border-box;background:linear-gradient(180deg,#f43b53,#b50625);border:0;border-radius:12px;padding:9px 13px 9px 34px;color:#fff;box-shadow:0 8px 20px #0009}
 #pcp-launch::before{content:"";position:absolute;left:8px;top:50%;transform:translateY(-50%);width:16px;height:16px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff 0 8%,#a8e7ff 16%,#2b9de6 55%,#0a4a8f 90%);box-shadow:0 0 0 2px #f2f4f7,0 0 0 3px #7a0014}
 #pcp-badge{background:var(--inset);color:#fff}

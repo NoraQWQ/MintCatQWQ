@@ -441,6 +441,11 @@
     uiPos.panelH = h;
   }
   function placePanelSize(el, w, h) {
+    if (window.innerWidth <= 560) {
+      el.style.width = '';
+      placePanelHeight(el, h);
+      return;
+    }
     var left = el.getBoundingClientRect().left || 0;
     w = clampNum(w, 320, Math.max(320, window.innerWidth - left - 6));
     h = clampNum(h, 220, window.innerHeight - 16);

@@ -370,8 +370,9 @@ function mount(readSave,iconImg){
       if(same){
         locks.delete(entry.seed);
         lockNotice='';
+        if(jointView)jointView.msg='';
         if(lastData)render(lastData,true,true);
-        return;
+        return {ok:true,locked:false};
       }
       for(const other of locks.values()){
         if(other.seed===entry.seed)continue;
@@ -380,13 +381,16 @@ function mount(readSave,iconImg){
           const names=hit.map(u=>entry.team?.find((_,idx)=>entry.uids[idx]===u)?.name||u).join('、');
           lockNotice='与第 '+other.index+' 趟已锁定队员冲突（'+names+'），请先取消第 '+other.index+' 趟锁定后再选。';
           status.textContent=lockNotice;
+          if(jointView)jointView.msg=lockNotice;
           if(lastData)render(lastData,true,true);
-          return;
+          return {ok:false,error:lockNotice};
         }
       }
       locks.set(entry.seed,entry);
       lockNotice='';
+      if(jointView)jointView.msg='';
       if(lastData)render(lastData,true,true);
+      return {ok:true,locked:true};
     }
 
     function verificationControls(card,running,calculating){
@@ -1118,13 +1122,15 @@ function mount(readSave,iconImg){
       const best=windows.reduce((a,b)=>b.p>a.p+.025?b:a);
       return {title,windows,best};
     }
-    function jointPanel(d,selected,stale,running,save){
+    function jointPanel(d,selected,stale,running,save,data,tomorrow){
       const v=jointState(d,selected),{m}=v,{j,groups}=m;
       const root=create('section',null,'mc-joint');
       const pins=selected?new Map():locks;
       const initiallyDisabled=save.disabled;
       const presets=jointVariants(m,pins,jointBest(m,pins));
-      const disabled=running||!!selected||stale;
+      const sameDay=!!(d&&data&&(tomorrow?d.day>data.day&&data.left===0:d.day===data.day&&data.left>0));
+      const lockOff=running||!!selected||!sameDay;
+      const sentBefore=tomorrow?0:(data.perDay-data.left);
       const label=t=>create('span',t,'jc-sub');
       const btn=(t,action,off=false,cls='')=>{
         const el=create('button',t,'jc-btn '+cls);el.type='button';el.disabled=off;el.onclick=action;return el;
@@ -1174,11 +1180,26 @@ function mount(readSave,iconImg){
           else{v.picks=win;v.msg='';v.open=-1}
           redraw();
         };
-        const batch=btn('锁定目标队',()=>{
-          for(const r of target)if(!pins.has(r.seed))pins.set(r.seed,newLock(r,d));
-          lockNotice='';v.open=-1;render(lastData,true,true);
-        },disabled||!valid||!target.length||target.every(r=>pins.has(r.seed)));
-        tools.append(btn('推荐组合',repair,false,'jc-recommend'),batch);
+        const lockableTarget=target.filter(r=>r.index>sentBefore);
+        const allTargetLocked=lockableTarget.length>0&&lockableTarget.every(r=>matchLock(r,pins.get(r.seed)));
+        const batch=btn(allTargetLocked?'✓ 已锁目标队':'锁定目标队',()=>{
+          const nextSeeds=new Set(lockableTarget.map(r=>r.seed));
+          for(const r of lockableTarget){
+            for(const other of pins.values()){
+              if(nextSeeds.has(other.seed))continue;
+              const hit=r.uids.filter(u=>other.uids.includes(u));
+              if(hit.length){
+                const names=hit.map(u=>r.team?.find((_,idx)=>r.uids[idx]===u)?.name||u).join('、');
+                v.msg=lockNotice='第 '+r.index+' 趟与第 '+other.index+' 趟已锁定队员冲突（'+names+'），请先取消冲突锁定。';
+                status.textContent=lockNotice;redraw();return;
+              }
+            }
+          }
+          for(const r of lockableTarget)pins.set(r.seed,newLock(r,d));
+          lockNotice='';v.msg='';v.open=-1;render(lastData,true,true);
+        },lockOff||!valid||!lockableTarget.length||allTargetLocked,'mine-lock-btn'+(allTargetLocked?' is-locked':''));
+        tools.append(btn('推荐组合',repair,false,'jc-recommend'));
+        if(!selected)tools.append(batch);
         const start=groups[0].index,end=groups.at(-1).index;
         bar.append(create('b',start===end?'第 '+start+' 趟':'第 '+start+'–'+end+' 趟联排'),tools);
         const grid=create('div',null,'jc-grid');
@@ -1203,7 +1224,16 @@ function mount(readSave,iconImg){
           const names=[...new Set(bad.flatMap(r=>r.team.filter((_,k)=>clashes(picks,r).some(x=>x.uids.includes(r.uids[k]))).map(x=>x.name)))];
           statusBox.append(create('span',bad.length?'重复占用 · '+names.join('、'):'部分选项与已锁队伍不同'),btn('解决冲突',repair,false,'jc-resolve'));
         }else if(late||broken)statusBox.append(create('span','请缩短用时或换队后再比较。'));
-        else statusBox.append(create('span','✓ 队员无重复 · '+(j.mode==='points'?count(totals(r=>r.points))+' 分 · ':'')+'糖果 '+count(totals(r=>daySweets(r)))+' · 其他物品 '+count(totals(r=>r.other))+' 件'));
+        else{
+          statusBox.append(create('span','✓ 队员无重复'+(pins.size&&!selected?' · 已锁 '+pins.size+' 趟':'')+' · '+(j.mode==='points'?count(totals(r=>r.points))+' 分 · ':'')+'糖果 '+count(totals(r=>daySweets(r)))+' · 其他物品 '+count(totals(r=>r.other))+' 件'));
+          if(pins.size&&!lockOff){
+            const quickRun=btn('带锁重排',()=>{
+              quickRun.disabled=true;viewId='';
+              void perform('daily',{tomorrow:!!tomorrow,keeps:lockPayload()});
+            },false,'jc-resolve');
+            statusBox.append(quickRun);
+          }
+        }
         root.replaceChildren(head,bar,...(presets.length?[row]:[]),statusBox,grid);
         for(const [i,g] of groups.entries()){
           const r=picks[i];if(!r)continue;
@@ -1224,7 +1254,9 @@ function mount(readSave,iconImg){
           change.title='当前主题与其他趟兼容的队伍数 / 当前主题候选数';change.setAttribute('aria-expanded',String(v.open===i));
           actions.append(change);
           if(!selected){
-            const lock=btn(locked?'解锁':'锁定此队',()=>{v.msg='';toggleLock(newLock(r,d))},disabled,'mine-lock-btn');
+            const tripLockOff=lockOff||g.index<=sentBefore;
+            const lock=btn(locked?'✓ 已锁定':'锁定此队',()=>{toggleLock(newLock(r,d))},tripLockOff,'mine-lock-btn'+(locked?' is-locked':''));
+            lock.title=locked?'点击取消锁定这支队伍':tripLockOff?'该趟已出发或跨日，请先重新规划':'锁定这支队伍，用于带锁重排';
             lock.setAttribute('aria-pressed',String(!!locked));actions.append(lock);
           }
           box.append(first,theme,hit,team(r),loot,label('糖果 '+daySweets(r)+'（神奇 '+r.loot[9]+'） · 其他物品 '+r.other),actions);
@@ -1399,7 +1431,7 @@ function mount(readSave,iconImg){
         card.append(lBar);
       }
       const hasJoint=only&&d?.joint?.groups?.length&&d.joint.groups.every(g=>g.choices.length);
-      if(hasJoint)card.append(jointPanel(d,selected,stale,running,save));
+      if(hasJoint)card.append(jointPanel(d,selected,stale,running,save,data,tomorrow));
       if(data.refresh)card.append(rollPanel(data.refresh,hasJoint?null:d?.refreshPlan,stale,!!selected,!!tomorrow,hasJoint));
       const note=(s,cls='day-note')=>card.append(create('div',s,cls));
       if(d?.engine){
@@ -1698,10 +1730,12 @@ function mount(readSave,iconImg){
     accept.onclick=()=>{accept.disabled=true;viewId='';void perform(lastData?.paused?'resume':'pause')};
     stopButton.before(accept);
     const scroll=module.querySelector('.pg-scroll');
-    let touching=false,lastMotion=0;
+    let touching=false,pressing=false,lastMotion=0;
     scroll.addEventListener('scroll',()=>lastMotion=performance.now(),{passive:true});
-    scroll.addEventListener('touchstart',()=>touching=true,{passive:true});
+    scroll.addEventListener('touchstart',()=>{touching=true;lastMotion=performance.now()},{passive:true});
     for(const ev of ['touchend','touchcancel'])scroll.addEventListener(ev,()=>{touching=false;lastMotion=performance.now()},{passive:true});
+    scroll.addEventListener('pointerdown',()=>{pressing=true;lastMotion=performance.now()},{passive:true});
+    for(const ev of ['pointerup','pointercancel'])scroll.addEventListener(ev,()=>{pressing=false;lastMotion=performance.now()},{passive:true});
     // Keep the same row under the reader's finger when a trip changes above it.
     function bookmark(){
       const top=scroll.getBoundingClientRect().top;
@@ -1947,7 +1981,7 @@ function mount(readSave,iconImg){
       if(!settingsReady)await settings;
       const account=trainer;
 
-      if(module.hidden||op==='status'&&(touching||performance.now()-lastMotion<230&&stamp&&options.passive||assembling||reading||[...results.querySelectorAll('.mint-step')].some(el=>el.isHeld?.())||document.activeElement?.closest('.mint-step,.mine-weights,.mine-speed-line,.mine-mu-custom,.jc-slider')))return;
+      if(module.hidden||op==='status'&&(touching||pressing||performance.now()-lastMotion<450&&stamp&&options.passive||assembling||reading||[...results.querySelectorAll('.mint-step')].some(el=>el.isHeld?.())||document.activeElement?.closest('.mint-step,.mine-weights,.mine-speed-line,.mine-mu-custom,.jc-slider')))return;
       const ticket=++request;
       reading=true;
       let response;
@@ -1957,7 +1991,7 @@ function mount(readSave,iconImg){
       if(ticket!==request||module.hidden||account!==who())return;
       if(response?.unchanged)return;
       stamp=response?.error?'':'ok';
-      if(options.passive&&!response?.progressOnly&&(touching||performance.now()-lastMotion<230)){stamp='';return}
+      if(options.passive&&!response?.progressOnly&&(touching||pressing||performance.now()-lastMotion<450)){stamp='';return}
       render(response,!!options.passive);
     }
     stopButton.onclick=()=>void perform(lastData?.sampling&&!lastData.paused?'pause':'stop');

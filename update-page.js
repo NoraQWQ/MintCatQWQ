@@ -155,27 +155,34 @@
     progress('正在下载并核对 iOS 脚本 v'+version+'…');
     const releaseUrl='https://github.com/NoraQWQ/MintCatQWQ/releases/download/v'+version+'/'+name;
     const apiUrl='https://api.github.com/repos/NoraQWQ/MintCatQWQ/contents/downloads/'+name+'?ref=v'+version;
-    const allowedHosts=new Set(['github.com','objects.githubusercontent.com','release-assets.githubusercontent.com','api.github.com']);
+    const allowedHosts=new Set(['gcore.jsdelivr.net','testingcf.jsdelivr.net','fastly.jsdelivr.net','cdn.jsdelivr.net','github.com','objects.githubusercontent.com','release-assets.githubusercontent.com','api.github.com']);
     const routes=[
-      {label:'GitHub Releases · iOS',url:releaseUrl,opt:{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'follow'}},
-      {label:'GitHub API · iOS',url:apiUrl,opt:{headers:{Accept:'application/vnd.github.raw+json'},credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error'}}
+      {label:'国内镜像 1 (Gcore) · iOS',url:'https://gcore.jsdelivr.net/gh/NoraQWQ/MintCatQWQ@v'+version+'/downloads/'+name,opt:{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'follow'},firstMs:12000},
+      {label:'国内镜像 2 (CF) · iOS',url:'https://testingcf.jsdelivr.net/gh/NoraQWQ/MintCatQWQ@v'+version+'/downloads/'+name,opt:{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'follow'},firstMs:12000},
+      {label:'国内镜像 3 (Fastly) · iOS',url:'https://fastly.jsdelivr.net/gh/NoraQWQ/MintCatQWQ@v'+version+'/downloads/'+name,opt:{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'follow'},firstMs:12000},
+      {label:'GitHub Releases · iOS',url:releaseUrl,opt:{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'follow'},firstMs:6000},
+      {label:'GitHub API · iOS',url:apiUrl,opt:{headers:{Accept:'application/vnd.github.raw+json'},credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error'},firstMs:6000},
+      {label:'jsDelivr CDN · iOS',url:'https://cdn.jsdelivr.net/gh/NoraQWQ/MintCatQWQ@v'+version+'/downloads/'+name,opt:{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'follow'},firstMs:8000}
     ];
     let lastErr;
     for(let idx=0;idx<routes.length;idx++){
       const rt=routes[idx];
-      const ctl=new AbortController(),timeout=setTimeout(()=>ctl.abort(),75000);
+      const ctl=new AbortController(),stop=()=>ctl.abort();
+      let idle=setTimeout(stop,rt.firstMs);
+      const timeout=setTimeout(stop,90000);
       try{
+        const tick=done=>report({label:rt.label,attempt:idx+1,max:routes.length,size,total:meta.size,done});
+        let size=0;
+        tick(false);
         const res=await fetch(rt.url,{...rt.opt,signal:ctl.signal});
         if(!res.ok||!res.body)throw Error('HTTP '+res.status);
         const finalUrl=new URL(res.url||rt.url);
         if(finalUrl.protocol!=='https:'||!allowedHosts.has(finalUrl.hostname))throw Error('下载地址不在允许列表。');
         const input=res.body.getReader(),bytes=new Uint8Array(meta.size);
-        let size=0;
-        const tick=done=>report({label:rt.label,attempt:idx+1,max:routes.length,size,total:meta.size,done});
-        tick(false);
         for(;;){
           const {done,value}=await input.read();
           if(done)break;
+          clearTimeout(idle);idle=setTimeout(stop,15000);
           if(size+value.length>meta.size){ctl.abort();throw Error('脚本大小不匹配，下载已停止。')}
           bytes.set(value,size);size+=value.length;tick(false);
         }
@@ -190,7 +197,7 @@
         return;
       }catch(err){
         lastErr=err;
-      }finally{clearTimeout(timeout)}
+      }finally{clearTimeout(idle);clearTimeout(timeout)}
     }
     if(lastErr?.name==='AbortError'||lastErr instanceof TypeError)throw Error('iOS 脚本下载中断，请稍后再试。');
     throw Error(lastErr?.message&&!/^HTTP /.test(lastErr.message)?lastErr.message:'无法下载该版本 JS，请稍后重试。');
